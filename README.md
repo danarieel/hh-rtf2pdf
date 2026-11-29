@@ -25,7 +25,7 @@ Telegram-бот для конвертации резюме из hh.ru в сти�
 
 **Ограничения:** Работает только с форматом .rtf. Нейросети и внешние API не используются, всё разбирается локально регулярными выражениями. Файлы не сохраняются.
 
-Лицензия:** MIT
+**Лицензия:** MIT
 
 ---
 
@@ -50,4 +50,4 @@ The bot accepts an `.rtf` file downloaded from hh.ru, parses it (extracting cont
 
 **Limitations:** Works only with .rtf files. No neural networks or external APIs are used; everything is parsed locally with regular expressions. Files are not stored.
 
-License:** MIT
+**License:** MIT
