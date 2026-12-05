@@ -88,6 +88,7 @@ CLI создаёт каталог `output/`, если его ещё нет, и �
 |---|---|---|---|
 | `TELEGRAM_TOKEN` | Для бота | Не задана | Токен Telegram Bot API |
 | `PROXY_URL` | Нет | Не задана | Необязательный URL HTTP- или SOCKS-прокси |
+| `LOG_LEVEL` | Нет | `INFO` | Уровень логирования бота |
 | `HH_RTF2PDF_FONT_DIR` | Нет | Системные пути | Каталог с DejaVu Sans, Liberation Sans или Arial (обычный и жирный файлы) |
 
 Для CLI не нужны файл `.env` и настройки Telegram.
@@ -220,6 +221,7 @@ The CLI creates `output/` if needed and writes `<input-name>.json` and `<input-n
 |---|---|---|---|
 | `TELEGRAM_TOKEN` | For the bot | None | Telegram Bot API token |
 | `PROXY_URL` | No | None | Optional HTTP or SOCKS proxy URL |
+| `LOG_LEVEL` | No | `INFO` | Bot logging level |
 | `HH_RTF2PDF_FONT_DIR` | No | System paths | Directory containing a regular and bold DejaVu Sans, Liberation Sans, or Arial font pair |
 
 The CLI does not require a `.env` file or Telegram configuration.
