@@ -77,7 +77,7 @@ def test_skips_binary_blobs_containing_credential_like_bytes(tmp_path: Path) -> 
     binary_path = tmp_path / "fixture.bin"
     token_prefix = b"123456:"
     token_suffix = b"A" * 24
-    binary_path.write_bytes(b"\\x00" + token_prefix + token_suffix)
+    binary_path.write_bytes(bytes([0]) + token_prefix + token_suffix)
     git(tmp_path, "add", "fixture.bin")
     git(tmp_path, "commit", "-qm", "add binary fixture")
 
