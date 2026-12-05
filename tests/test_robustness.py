@@ -1,0 +1,264 @@
+"""Synthetic regression tests for parser, PDF, bot, and CLI edge cases."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+
+from src.parser import parse_hh_rtf
+
+
+def write_rtf(tmp_path: Path, *lines: str) -> Path:
+    """Write a minimal synthetic RTF document."""
+    path = tmp_path / "synthetic.rtf"
+    body = r"{\\rtf1\\ansi " + r"\\line ".join(lines) + "}"
+    path.write_text(body, encoding="utf-8")
+    return path
+
+
+def test_role_is_structural_not_keyword_based(tmp_path: Path) -> None:
+    path = write_rtf(
+        tmp_path,
+        "Fictional Candidate",
+        "Опыт работы",
+        "Январь 2022 — настоящее время",
+        "Example Company",
+        "Customer Success Coordinator",
+        "Handled synthetic customer workflows.",
+    )
+
+    result = parse_hh_rtf(path)
+
+    assert result["experience"][0]["role"] == "Customer Success Coordinator"
+    assert result["experience"][0]["bullets"] == [
+        "Handled synthetic customer workflows."
+    ]
+
+
+def test_month_and_year_inside_bullet_do_not_start_a_job(tmp_path: Path) -> None:
+    path = write_rtf(
+        tmp_path,
+        "Fictional Candidate",
+        "Опыт работы",
+        "Январь 2022 — настоящее время",
+        "Example Company",
+        "Customer Success Coordinator",
+        "Improved a process in марте 2023 года.",
+        "— Documented the result.",
+    )
+
+    result = parse_hh_rtf(path)
+
+    assert len(result["experience"]) == 1
+    assert "Improved a process in марте 2023 года." in result["experience"][0]["bullets"]
+
+
+def test_unprefixed_description_is_kept_as_bullet(tmp_path: Path) -> None:
+    path = write_rtf(
+        tmp_path,
+        "Fictional Candidate",
+        "Опыт работы",
+        "2022 — 2025",
+        "Example Company",
+        "Customer Success Coordinator",
+        "Maintained synthetic service documentation.",
+    )
+
+    result = parse_hh_rtf(path)
+
+    assert result["experience"][0]["bullets"] == [
+        "Maintained synthetic service documentation."
+    ]
+
+
+def test_unknown_education_institution_is_not_discarded(tmp_path: Path) -> None:
+    path = write_rtf(
+        tmp_path,
+        "Fictional Candidate",
+        "Образование",
+        "2020",
+        "School of Applied Design",
+        "Diploma in Interaction Design",
+        "Курсы",
+        "2023 UX Foundations",
+        "Example Academy",
+    )
+
+    result = parse_hh_rtf(path)
+
+    assert result["education"] == [
+        {
+            "institution": "School of Applied Design",
+            "degree": "Diploma in Interaction Design",
+            "dates": "2020",
+        }
+    ]
+    assert len(result["courses"]) == 1
+
+
+@pytest.mark.parametrize(
+    ("contact", "expected"),
+    [
+        ("@synthetic_user", "synthetic_user"),
+        ("Telegram: @synthetic_user", "synthetic_user"),
+        ("t.me/synthetic_user", "synthetic_user"),
+        ("https://t.me/synthetic_user", "synthetic_user"),
+    ],
+)
+def test_telegram_contact_forms(tmp_path: Path, contact: str, expected: str) -> None:
+    path = write_rtf(tmp_path, "Fictional Candidate", contact)
+    assert parse_hh_rtf(path)["contact_telegram"] == expected
+
+
+def test_great_meeting_is_not_a_telegram_contact(tmp_path: Path) -> None:
+    path = write_rtf(tmp_path, "Fictional Candidate", "great.meeting")
+    assert parse_hh_rtf(path)["contact_telegram"] == ""
+
+
+def test_email_is_extracted_from_a_larger_line(tmp_path: Path) -> None:
+    path = write_rtf(
+        tmp_path, "Fictional Candidate", "Email address: synthetic@example.test (work)"
+    )
+    assert parse_hh_rtf(path)["contact_email"] == "synthetic@example.test"
+
+
+def test_empty_github_url_does_not_crash(tmp_path: Path) -> None:
+    path = write_rtf(tmp_path, "Fictional Candidate", "https://github.com/")
+    assert parse_hh_rtf(path)["contact_github"] == ""
+
+
+def test_single_skill_line_is_preserved(tmp_path: Path) -> None:
+    path = write_rtf(tmp_path, "Fictional Candidate", "Навыки", "Kubernetes")
+    assert parse_hh_rtf(path)["skills"] == ["Kubernetes"]
+
+
+def test_section_heading_is_not_matched_inside_a_sentence(tmp_path: Path) -> None:
+    path = write_rtf(
+        tmp_path,
+        "Fictional Candidate",
+        "A short note about образование is included here.",
+        "Навыки",
+        "Python",
+    )
+    result = parse_hh_rtf(path)
+    assert result["education"] == []
+    assert result["skills"] == ["Python"]
+
+
+def test_rtf_without_resume_content_is_rejected(tmp_path: Path) -> None:
+    path = write_rtf(tmp_path, "   ")
+    with pytest.raises(ValueError, match="резюме|данные"):
+        parse_hh_rtf(path)
+
+
+def test_empty_rtf_is_rejected(tmp_path: Path) -> None:
+    path = tmp_path / "empty.rtf"
+    path.write_text("", encoding="utf-8")
+    with pytest.raises(ValueError):
+        parse_hh_rtf(path)
+
+
+def test_parse_lines_helper_is_available() -> None:
+    from src.parser import parse_resume_lines
+
+    result = parse_resume_lines(
+        ["Fictional Candidate", "Навыки", "Kubernetes"]
+    )
+    assert result["skills"] == ["Kubernetes"]
+
+
+def test_minimal_pdf_dict_and_escaped_fields(tmp_path: Path) -> None:
+    from src.pdf_generator import generate_pdf
+
+    output = tmp_path / "minimal.pdf"
+    data = {
+        "name": "Fictional Candidate",
+        "position": "",
+        "contact_email": 'synthetic&test@example.test <"work">',
+        "contact_telegram": "",
+        "contact_github": "",
+        "about": "",
+        "skills": ['C++ & "templates" <safe>'],
+        "experience": [],
+        "education": [],
+        "courses": [],
+    }
+
+    generate_pdf(data, output)
+
+    assert output.read_bytes().startswith(b"%PDF")
+    assert output.stat().st_size > 0
+
+
+def test_long_resume_with_fifteen_jobs_and_eight_bullets_each(tmp_path: Path) -> None:
+    from src.pdf_generator import generate_pdf
+
+    output = tmp_path / "long.pdf"
+    jobs = [
+        {
+            "company": f"Synthetic Company {job_index}",
+            "role": "Operations Coordinator",
+            "dates": "2020 — 2025",
+            "bullets": [
+                f"Unique synthetic accomplishment {job_index}-{bullet_index} "
+                + "with additional neutral detail. " * 4
+                for bullet_index in range(8)
+            ],
+        }
+        for job_index in range(15)
+    ]
+
+    generate_pdf(
+        {"name": "Fictional Candidate", "experience": jobs},
+        output,
+    )
+
+    content = output.read_bytes()
+    assert content.startswith(b"%PDF")
+    assert len(re.findall(rb"/Type\\s*/Page\\b", content)) > 1
+
+
+@pytest.mark.parametrize(
+    ("filename", "size", "valid"),
+    [
+        (None, 1, False),
+        ("resume.RTF", 1, True),
+        ("resume.txt", 1, False),
+        ("resume.rtf", 2 * 1024 * 1024, True),
+        ("resume.rtf", 2 * 1024 * 1024 + 1, False),
+        ("resume.rtf", None, True),
+    ],
+)
+def test_bot_upload_validation(filename, size, valid) -> None:
+    from src.bot import validate_document_upload
+
+    assert (validate_document_upload(filename, size) is None) is valid
+
+
+def test_cli_reports_resume_parse_error_without_traceback(
+    monkeypatch, tmp_path: Path, capsys
+) -> None:
+    import sys
+
+    from src.cli import main
+    from src.parser import ResumeParseError
+
+    source = tmp_path / "invalid.rtf"
+    source.write_text(r"{\\rtf1\\ansi synthetic}", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["cli.py", str(source)])
+
+    def fail_parse(_path):
+        raise ResumeParseError("Некорректное резюме")
+
+    monkeypatch.setattr("src.cli.parse_hh_rtf", fail_parse)
+
+    with pytest.raises(SystemExit) as exc_info:
+        main()
+
+    captured = capsys.readouterr()
+    assert exc_info.value.code == 1
+    assert "Некорректное резюме" in captured.err
+    assert "Traceback" not in captured.err
