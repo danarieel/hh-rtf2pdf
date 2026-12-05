@@ -19,6 +19,7 @@ def test_rejects_download_larger_than_limit_when_size_is_unknown(
     import src.bot as bot_module
 
     downloaded_paths: list[Path] = []
+    downloaded_writers = []
 
     class FakeStatusMessage:
         async def delete(self) -> None:
@@ -38,10 +39,10 @@ def test_rejects_download_larger_than_limit_when_size_is_unknown(
             raise AssertionError("Oversized document must not be sent")
 
     class FakeBot:
-        async def download(self, _document, destination: Path) -> None:
-            downloaded_paths.append(destination)
-            with destination.open("wb") as file_handle:
-                file_handle.truncate(bot_module.MAX_DOCUMENT_SIZE + 1)
+        async def download(self, _document, destination) -> None:
+            downloaded_writers.append(destination)
+            downloaded_paths.append(Path(destination._stream.name))
+            destination.write(b"x" * (bot_module.MAX_DOCUMENT_SIZE + 1))
 
     message = FakeMessage()
     monkeypatch.setattr(bot_module, "bot", FakeBot())
@@ -50,7 +51,26 @@ def test_rejects_download_larger_than_limit_when_size_is_unknown(
 
     assert any("Не удалось обработать файл" in answer for answer in message.answers)
     assert downloaded_paths
+    assert downloaded_writers[0].bytes_written == 0
     assert not downloaded_paths[0].exists()
+
+
+def test_limited_writer_rejects_over_limit_chunk_before_writing() -> None:
+    from io import BytesIO
+
+    import pytest
+
+    from src.bot import LimitedWriter
+
+    stream = BytesIO()
+    writer = LimitedWriter(stream, max_bytes=3)
+
+    assert writer.write(b"abc") == 3
+    with pytest.raises(ValueError, match="size limit"):
+        writer.write(b"d")
+
+    assert writer.bytes_written == 3
+    assert stream.getvalue() == b"abc"
 
 
 def test_processes_resume_in_worker_threads(monkeypatch, tmp_path) -> None:
@@ -81,8 +101,8 @@ def test_processes_resume_in_worker_threads(monkeypatch, tmp_path) -> None:
             self.document_sent = True
 
     class FakeBot:
-        async def download(self, _document, destination: Path) -> None:
-            destination.write_text(r"{\rtf1\ansi Synthetic}", encoding="utf-8")
+        async def download(self, _document, destination) -> None:
+            destination.write(b"{\\rtf1\\ansi Synthetic}")
 
     def fake_parse(_path: Path) -> dict:
         worker_threads.append(threading.get_ident())
