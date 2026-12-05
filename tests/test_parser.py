@@ -15,12 +15,12 @@ def write_rtf(tmp_path: Path, body: str) -> Path:
 
 def test_parse_extracts_contacts_and_sections(tmp_path: Path) -> None:
     content = r"""{\rtf1\ansi
-Иван Иванов\line
+Fictional Candidate\line
 Желаемая должность\line
 Support Engineer\line
-ivan@example.com\line
-https://github.com/ivan-dev\line
-https://t.me/ivan_support\line
+synthetic@example.test\line
+https://github.com/synthetic-github-user\line
+https://t.me/synthetic_telegram_user\line
 Опыт работы\line
 Январь 2022 — настоящее время\line
 Example LLC\line
@@ -40,11 +40,11 @@ Python, Linux, SQL\line
 }"""
     result = parse_hh_rtf(write_rtf(tmp_path, content))
 
-    assert result["name"] == "Иван Иванов"
+    assert result["name"] == "Fictional Candidate"
     assert result["position"] == "Support Engineer"
-    assert result["contact_email"] == "ivan@example.com"
-    assert result["contact_github"] == "ivan-dev"
-    assert result["contact_telegram"] == "ivan_support"
+    assert result["contact_email"] == "synthetic@example.test"
+    assert result["contact_github"] == "synthetic-github-user"
+    assert result["contact_telegram"] == "synthetic_telegram_user"
     assert result["experience"][0]["company"] == "Example LLC"
     assert result["education"][0]["institution"] == "Технический университет"
     assert result["courses"][0]["year"] == "2021"
