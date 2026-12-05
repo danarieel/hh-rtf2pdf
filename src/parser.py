@@ -256,7 +256,8 @@ def parse_hh_rtf(file_path: str | Path) -> dict[str, Any]:
     try:
         plain_text = rtf_to_text(content)
     except (IndexError, KeyError, TypeError, UnicodeError) as error:
-        raise ValueError("The RTF document contains unsupported or malformed data") from error
+        message = "The RTF document contains unsupported or malformed data"
+        raise ValueError(message) from error
     lines = _clean_lines(plain_text)
     result = _empty_result()
     if not lines:
