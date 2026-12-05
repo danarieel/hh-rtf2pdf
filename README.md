@@ -32,13 +32,19 @@ A Telegram bot and command-line utility that converts hh.ru resumes exported as 
 
 Create and activate a virtual environment, then install runtime dependencies:
 
+Linux / macOS:
+
 ```bash
 python -m venv .venv
-# Linux / macOS
 source .venv/bin/activate
-# Windows PowerShell
-.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+```
 
+Windows PowerShell:
+
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
 ```
 
@@ -110,7 +116,7 @@ Telegram uploads are written to a unique temporary directory and removed after p
 
 Bot failure logs record only the exception class, not the exception message, because parser and filesystem errors can contain resume data. The standalone diagnostic redactor masks common email, phone, and credential patterns. Local CLI output may contain personal data and must remain outside version control.
 
-The tracked-file scan checks the current Git index for common resume dump formats, credential files, private-key markers, token patterns, non-synthetic email addresses, and tracked symlinks. The history scan checks filenames and blobs reachable from local Git refs, including deleted files. It skips binary blobs containing NUL bytes and blobs larger than 2 MiB. These checks are heuristic: they can produce false positives and cannot prove that a repository has never contained a secret. They do not replace credential rotation or a dedicated secret-scanning service. Rotate any credential that may have been exposed.
+The tracked-file scan checks files in the current working tree that are tracked by Git. It checks for common resume dump formats, credential files, private-key markers, token patterns, non-synthetic email addresses, and tracked symlinks. The history scan checks filenames and blobs reachable from local Git refs, including deleted files. It skips binary blobs containing NUL bytes and blobs larger than 2 MiB. These checks are heuristic: they can produce false positives and cannot prove that a repository has never contained a secret. They do not replace credential rotation or a dedicated secret-scanning service. Rotate any credential that may have been exposed.
 
 CI runs dependency consistency checks, `pip-audit`, Ruff, bytecode compilation, both security scans, and pytest. Dependabot checks Python and GitHub Actions dependencies weekly.
 
