@@ -12,7 +12,7 @@
 
 ### Стек
 
-- Python 3.12
+- Python 3.10+ (CI: 3.10 and 3.12)
 - aiogram 3
 - striprtf
 - ReportLab
@@ -31,10 +31,10 @@
 
 ### Требования
 
-- Python 3.12
+- Python 3.10+ (CI: 3.10 and 3.12)
 - Токен Telegram-бота нужен только для запуска бота
 
-**Поддерживаемая версия Python:** 3.12. Python 3.10 исключён из поддерживаемой матрицы из-за известных уязвимостей совместимой версии Pillow.
+**Ограничение безопасности Python 3.10:** для Python 3.10 используется Pillow 12.3.0, для которого `pip-audit` сообщает 42 известных уязвимости. Pillow 13.0.0 устраняет эти проблемы, но больше не поддерживает Python 3.10. Поэтому аудит на Python 3.10 остаётся видимо неуспешным; уязвимости не подавляются. Python 3.10 включён в тестовую матрицу по требованию совместимости, но для развёртывания рекомендуется Python 3.12.
 
 ### Быстрый старт
 
@@ -145,7 +145,7 @@ A Telegram bot and command-line utility that converts hh.ru resumes exported as 
 
 ### Stack
 
-- Python 3.12
+- Python 3.10+ (CI: 3.10 and 3.12)
 - aiogram 3
 - striprtf
 - ReportLab
@@ -164,7 +164,7 @@ A Telegram bot and command-line utility that converts hh.ru resumes exported as 
 
 ### Requirements
 
-- Python 3.12
+- Python 3.10+ (CI: 3.10 and 3.12)
 - A Telegram bot token only when running the Telegram bot
 
 **Python 3.10 security limitation:** ReportLab resolves Pillow 12.3.0 on Python 3.10, and `pip-audit` reports 42 known vulnerabilities in that version. Pillow 13.0.0 addresses the advisories but no longer supports Python 3.10. The Python 3.10 audit therefore remains visibly failing; the findings are not suppressed. Python 3.10 remains in the test matrix for compatibility, but Python 3.12 is recommended for deployment.
