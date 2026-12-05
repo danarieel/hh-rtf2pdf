@@ -33,7 +33,7 @@ def _escape_text(value: object) -> str:
             or 0x10000 <= ord(character) <= 0x10FFFF
         )
     )
-    return escape(safe_text)
+    return escape(safe_text, {'"': '&quot;', "'": '&apos;'})
 
 
 FONT_SETS = (
@@ -46,8 +46,14 @@ FONT_SETS = (
         "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
     ),
     ("C:/Windows/Fonts/arial.ttf", "C:/Windows/Fonts/arialbd.ttf"),
+    (
+        "/System/Library/Fonts/Supplemental/Arial.ttf",
+        "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+    ),
+    ("/Library/Fonts/Arial.ttf", "/Library/Fonts/Arial Bold.ttf"),
 )
 
+FONT_DIR_ENV = "HH_RTF2PDF_FONT_DIR"
 FONT_REGULAR = "HHRTF2PDF-Regular"
 FONT_BOLD = "HHRTF2PDF-Bold"
 _FONT_REGISTRATION_LOCK = Lock()
@@ -59,6 +65,29 @@ BG = HexColor("#0D0F12")
 LINE = HexColor("#2A2E35")
 
 
+def _font_candidates() -> list[tuple[str, str]]:
+    """Return custom font files first, followed by platform font candidates."""
+    candidates: list[tuple[str, str]] = []
+    configured_dir = os.getenv(FONT_DIR_ENV)
+    if configured_dir:
+        font_dir = Path(configured_dir).expanduser()
+        candidates.extend(
+            [
+                (
+                    str(font_dir / "DejaVuSans.ttf"),
+                    str(font_dir / "DejaVuSans-Bold.ttf"),
+                ),
+                (
+                    str(font_dir / "LiberationSans-Regular.ttf"),
+                    str(font_dir / "LiberationSans-Bold.ttf"),
+                ),
+                (str(font_dir / "Arial.ttf"), str(font_dir / "Arial Bold.ttf")),
+            ]
+        )
+    candidates.extend(FONT_SETS)
+    return candidates
+
+
 def _register_fonts() -> None:
     """Register an available font pair without colliding with other libraries."""
     with _FONT_REGISTRATION_LOCK:
@@ -66,14 +95,17 @@ def _register_fonts() -> None:
         if FONT_REGULAR in registered and FONT_BOLD in registered:
             return
 
-        for regular, bold in FONT_SETS:
+        for regular, bold in _font_candidates():
             if os.path.isfile(regular) and os.path.isfile(bold):
                 if FONT_REGULAR not in registered:
                     pdfmetrics.registerFont(TTFont(FONT_REGULAR, regular))
                 if FONT_BOLD not in registered:
                     pdfmetrics.registerFont(TTFont(FONT_BOLD, bold))
                 return
-        raise RuntimeError("No supported Cyrillic font pair was found")
+        raise RuntimeError(
+            "Не найдена пара шрифтов с поддержкой кириллицы. "
+            f"Установите DejaVu Sans или задайте {FONT_DIR_ENV}."
+        )
 
 def generate_pdf(data: dict, output_path: str | Path) -> None:
     """Render parsed resume data to a PDF file."""
