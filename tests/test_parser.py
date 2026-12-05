@@ -184,3 +184,25 @@ Python, Linux
     result = parse_hh_rtf(write_rtf(tmp_path, content))
 
     assert result["position"] == "Senior Support Engineer"
+
+
+def test_rejects_unclosed_rtf_group(tmp_path: Path) -> None:
+    path = write_rtf(tmp_path, r"{\rtf1\ansi Broken")
+    with pytest.raises(ValueError, match="unbalanced group delimiters"):
+        parse_hh_rtf(path)
+
+
+def test_rejects_unexpected_rtf_closing_group(tmp_path: Path) -> None:
+    path = write_rtf(tmp_path, r"{\rtf1\ansi Broken}}")
+    with pytest.raises(ValueError, match="unbalanced group delimiters"):
+        parse_hh_rtf(path)
+
+
+def test_accepts_nested_groups_and_escaped_braces(tmp_path: Path) -> None:
+    path = write_rtf(
+        tmp_path,
+        r"{\rtf1\ansi Candidate \{literal\} {\b bold}}",
+    )
+    result = parse_hh_rtf(path)
+
+    assert result["name"] == "Candidate {literal} bold"

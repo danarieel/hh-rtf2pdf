@@ -208,6 +208,32 @@ def _parse_courses(lines: list[str]) -> list[dict[str, str]]:
     return courses
 
 
+def _validate_group_structure(content: str) -> None:
+    """Reject unbalanced RTF groups while honoring escaped delimiters.
+
+    This lightweight structural check is not a complete RTF tokenizer. Binary
+    payloads and arbitrary RTF destinations are outside the supported subset.
+    """
+    depth = 0
+    index = 0
+    while index < len(content):
+        character = content[index]
+        if character == "\\":
+            # Escaped symbols (including \{ and \}) are not group delimiters.
+            index += 2
+            continue
+        if character == "{":
+            depth += 1
+        elif character == "}":
+            depth -= 1
+            if depth < 0:
+                raise ValueError("The RTF document has unbalanced group delimiters")
+        index += 1
+
+    if depth != 0:
+        raise ValueError("The RTF document has unbalanced group delimiters")
+
+
 def parse_hh_rtf(file_path: str | Path) -> dict[str, Any]:
     """Parse an RTF resume from disk.
 
@@ -225,7 +251,13 @@ def parse_hh_rtf(file_path: str | Path) -> dict[str, Any]:
     if not RTF_HEADER_RE.match(content):
         raise ValueError("The input file is not a valid RTF document")
 
-    plain_text = rtf_to_text(content)
+    _validate_group_structure(content)
+
+    try:
+        plain_text = rtf_to_text(content)
+    except (IndexError, KeyError, TypeError, UnicodeError) as error:
+        message = "The RTF document contains unsupported or malformed data"
+        raise ValueError(message) from error
     lines = _clean_lines(plain_text)
     result = _empty_result()
     if not lines:
