@@ -218,8 +218,8 @@ def _validate_group_structure(content: str) -> None:
     index = 0
     while index < len(content):
         character = content[index]
-        if character == "\\\\":
-            # Escaped symbols (including \\{ and \\}) are not group delimiters.
+        if character == "\\":
+            # Escaped symbols (including \{ and \}) are not group delimiters.
             index += 2
             continue
         if character == "{":
