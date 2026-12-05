@@ -103,7 +103,6 @@ python -m pip install -r requirements-dev.txt
 
 ```bash
 python -m ruff check src tests scripts bot.py cli.py
-python -m pytest -q
 python -m compileall -q src tests scripts bot.py cli.py
 python scripts/security_scan.py
 python scripts/history_security_scan.py

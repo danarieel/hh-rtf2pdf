@@ -13,7 +13,7 @@ from src.parser import parse_hh_rtf
 def write_rtf(tmp_path: Path, *lines: str) -> Path:
     """Write a minimal synthetic RTF document."""
     path = tmp_path / "synthetic.rtf"
-    body = r"{\\rtf1\\ansi " + r"\\line ".join(lines) + "}"
+    body = r"{\rtf1\ansi " + r"\line ".join(lines) + "}"
     path.write_text(body, encoding="utf-8")
     return path
 
@@ -220,7 +220,7 @@ def test_long_resume_with_fifteen_jobs_and_eight_bullets_each(tmp_path: Path) ->
 
     content = output.read_bytes()
     assert content.startswith(b"%PDF")
-    assert len(re.findall(rb"/Type\\s*/Page\\b", content)) > 1
+    assert len(re.findall(rb"/Type\s*/Page\b", content)) > 1
 
 
 @pytest.mark.parametrize(
@@ -249,7 +249,7 @@ def test_cli_reports_resume_parse_error_without_traceback(
     from src.parser import ResumeParseError
 
     source = tmp_path / "invalid.rtf"
-    source.write_text(r"{\\rtf1\\ansi synthetic}", encoding="utf-8")
+    source.write_text(r"{\rtf1\ansi synthetic}", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(sys, "argv", ["cli.py", str(source)])
 
