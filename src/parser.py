@@ -102,19 +102,18 @@ def _heading_section(line: str) -> str | None:
 
 def _section_ranges(lines: list[str]) -> dict[str, tuple[int, int]]:
     """Build section ranges from one ordered list of recognized headings."""
-    headings: list[tuple[int, str]] = []
-    seen: set[str] = set()
-    for index, line in enumerate(lines):
-        section = _heading_section(line)
-        if section and section not in seen:
-            headings.append((index, section))
-            seen.add(section)
-
+    headings = [
+        (index, section)
+        for index, line in enumerate(lines)
+        if (section := _heading_section(line)) is not None
+    ]
     headings.sort(key=lambda item: item[0])
+
     ranges: dict[str, tuple[int, int]] = {}
     for position, (start, section) in enumerate(headings):
         end = headings[position + 1][0] if position + 1 < len(headings) else len(lines)
-        ranges[section] = (start + 1, end)
+        if section not in ranges:
+            ranges[section] = (start + 1, end)
     return ranges
 
 
@@ -418,7 +417,7 @@ def parse_hh_rtf(file_path: str | Path) -> dict[str, Any]:
     _validate_group_structure(content)
     try:
         plain_text = rtf_to_text(content)
-    except (IndexError, KeyError, TypeError, UnicodeError) as error:
+    except (IndexError, KeyError, TypeError, UnicodeError, ValueError) as error:
         raise ResumeParseError(
             "RTF-файл содержит неподдерживаемые или повреждённые данные."
         ) from error
