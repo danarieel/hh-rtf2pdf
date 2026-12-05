@@ -2,9 +2,10 @@
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
-from .parser import parse_hh_rtf
+from .parser import ResumeParseError, parse_hh_rtf
 from .pdf_generator import generate_pdf
 
 
@@ -38,7 +39,11 @@ def main() -> None:
 
     output_dir = Path("output")
     output_dir.mkdir(parents=True, exist_ok=True)
-    data = parse_hh_rtf(input_path)
+    try:
+        data = parse_hh_rtf(input_path)
+    except ResumeParseError as error:
+        print(f"Ошибка разбора резюме: {error}", file=sys.stderr)
+        raise SystemExit(1) from None
 
     json_path = output_dir / f"{input_path.stem}.json"
     pdf_path = output_dir / f"{input_path.stem}.pdf"
