@@ -1,16 +1,14 @@
 # hh-rtf2pdf
 
-[English](#english) | [Русский](#русский)
+[EN](#english) | [RU](#russian)
 
----
+<a id="english"></a>
 
-## English
-
-### Description
+## Description
 
 A Telegram bot and command-line utility that converts hh.ru resumes exported as RTF into dark-themed A4 PDF files. Parsing and PDF generation run locally.
 
-### Stack
+## Stack
 
 - Python 3.12
 - aiogram 3
@@ -18,7 +16,7 @@ A Telegram bot and command-line utility that converts hh.ru resumes exported as 
 - ReportLab
 - pytest and Ruff for development
 
-### Features
+## Features
 
 - Extracts the candidate name, desired position, contact links, summary, work experience, education, courses, and skills.
 - Generates a dark-themed, multi-page A4 PDF.
@@ -29,14 +27,14 @@ A Telegram bot and command-line utility that converts hh.ru resumes exported as 
 - Limits concurrent Telegram conversions and moves parsing/PDF generation to worker threads.
 - Scans tracked files and Git history for common resume artifacts and credential patterns.
 
-### Requirements
+## Requirements
 
 - Python 3.12
 - A Telegram bot token only when running the Telegram bot
 
 **Python 3.10 security limitation:** ReportLab resolves Pillow 12.3.0 on Python 3.10, and `pip-audit` reports 42 known vulnerabilities in that version. Pillow 13.0.0 addresses the advisories but no longer supports Python 3.10. The Python 3.10 audit therefore remains visibly failing; the findings are not suppressed. Python 3.10 remains in the test matrix for compatibility, but Python 3.12 is recommended for deployment.
 
-### Quick Start
+## Quick Start
 
 Create and activate a virtual environment, then install runtime dependencies:
 
@@ -66,7 +64,7 @@ python bot.py
 
 The bot accepts documents with the `.rtf` extension. Telegram files larger than 2 MiB are rejected before download and checked again by actual downloaded size. The extension check is only an initial filter; the parser also validates the RTF header. The CLI parser accepts RTF files up to 20 MiB.
 
-### Command-Line Usage
+## Command-Line Usage
 
 Convert a specific file:
 
@@ -82,7 +80,7 @@ python cli.py
 
 The CLI creates `output/` if needed and writes `<input-name>.json` and `<input-name>.pdf` there. Existing files with the same names are overwritten. The output directory is ignored by Git because the JSON and PDF may contain personal data.
 
-### Configuration
+## Configuration
 
 | Variable | Required | Default | Description |
 |---|---|---|---|
@@ -93,7 +91,7 @@ The CLI creates `output/` if needed and writes `<input-name>.json` and `<input-n
 
 The CLI does not require a `.env` file or Telegram configuration.
 
-### Development
+## Development
 
 Install development dependencies:
 
@@ -113,7 +111,7 @@ python -m pytest -q
 
 The history scanner needs a Git checkout with the refs and history you want to inspect. CI uses a full checkout (`fetch-depth: 0`). Tests use synthetic data only. Do not commit real resumes, generated PDFs, credentials, or personal data.
 
-### Parsing and Output Notes
+## Parsing and Output Notes
 
 The parser targets the text layouts commonly found in hh.ru RTF exports; it is not a general-purpose resume parser. Unusual layouts, non-standard section headings, or reordered fields may require parser changes. Validate new layouts with anonymized fixtures before relying on them.
 
@@ -121,7 +119,7 @@ The supported RTF subset is limited to documents with a valid RTF header, balanc
 
 The PDF uses a sequential, page-breakable layout. Font selection first checks `HH_RTF2PDF_FONT_DIR` for DejaVu Sans, Liberation Sans, or Arial font pairs, then checks common DejaVu Sans and Liberation Sans paths on Linux and Arial paths on Windows and macOS. If none are available, PDF generation fails with an explicit font error. Visual output should be checked on the target operating system, especially for Cyrillic text and long resumes.
 
-### Security Notes
+## Security Notes
 
 Telegram uploads and the temporary PDF are kept in a unique temporary directory and removed after processing. The bot does not retain uploaded files after the request completes. The CLI intentionally writes JSON and PDF files to the local `output/` directory. A bounded writer enforces the 2 MiB limit on every downloaded chunk, preventing an oversized stream from consuming additional disk space. Parsing and PDF generation run outside the event loop, with at most three conversions processed concurrently.
 
@@ -131,17 +129,21 @@ The tracked-file scan checks files in the current working tree that are tracked 
 
 CI runs dependency consistency checks, `pip-audit`, Ruff, bytecode compilation, Gitleaks, project security scans, baseline regression checks, and pytest. Dependabot checks Python and GitHub Actions dependencies weekly.
 
-### License
+## License
 
 MIT. See [LICENSE](LICENSE).
 
-## Русский
+---
 
-### Описание
+---
+
+<a id="russian"></a>
+
+## Описание
 
 `hh-rtf2pdf` — Telegram-бот и CLI-утилита для преобразования резюме с hh.ru, экспортированных в RTF, в PDF формата A4 с тёмным оформлением. Разбор документа и генерация PDF выполняются локально.
 
-### Стек
+## Стек
 
 - Python 3.12
 - aiogram 3
@@ -149,7 +151,7 @@ MIT. See [LICENSE](LICENSE).
 - ReportLab
 - pytest и Ruff для разработки
 
-### Возможности
+## Возможности
 
 - Извлекает имя кандидата, желаемую должность, контактные ссылки, краткое описание, опыт работы, образование, курсы и навыки.
 - Создаёт многостраничный PDF формата A4 с тёмным оформлением.
@@ -160,14 +162,14 @@ MIT. See [LICENSE](LICENSE).
 - Ограничивает число одновременных конвертаций в Telegram и выполняет разбор/PDF-генерацию в рабочих потоках.
 - Проверяет отслеживаемые файлы и историю Git на распространённые артефакты резюме и шаблоны учётных данных.
 
-### Требования
+## Требования
 
 - Python 3.12
 - Токен Telegram-бота нужен только для запуска бота
 
 **Поддерживаемая версия Python:** 3.12. Python 3.10 больше не поддерживается, поскольку совместимая версия Pillow содержит известные уязвимости.
 
-### Быстрый старт
+## Быстрый старт
 
 Создайте и активируйте виртуальное окружение, затем установите runtime-зависимости.
 
@@ -197,7 +199,7 @@ python bot.py
 
 Бот принимает документы с расширением `.rtf`. Файлы размером более 2 МиБ отклоняются до скачивания; дополнительно лимит проверяется по фактическому размеру. Проверка расширения — только первичный фильтр: парсер также проверяет заголовок RTF.
 
-### Использование CLI
+## Использование CLI
 
 Конвертация конкретного файла:
 
@@ -213,7 +215,7 @@ python cli.py
 
 CLI создаёт каталог `output/`, если его ещё нет, и сохраняет туда файлы `<имя-входного-файла>.json` и `<имя-входного-файла>.pdf`. Существующие файлы с такими именами перезаписываются. Каталог `output/` исключён из Git, поскольку JSON и PDF могут содержать персональные данные.
 
-### Конфигурация
+## Конфигурация
 
 | Переменная | Обязательность | По умолчанию | Описание |
 |---|---|---|---|
@@ -224,7 +226,7 @@ CLI создаёт каталог `output/`, если его ещё нет, и �
 
 Для CLI не нужны файл `.env` и настройки Telegram.
 
-### Разработка
+## Разработка
 
 Установите зависимости для разработки:
 
@@ -244,7 +246,7 @@ python -m pytest -q
 
 Для history-сканера нужен Git checkout с refs и историей, которые требуется проверить. В CI используется полный checkout (`fetch-depth: 0`). Тесты работают только с синтетическими данными. Не коммитьте реальные резюме, сгенерированные PDF, учётные данные или персональные данные.
 
-### Особенности разбора и вывода
+## Особенности разбора и вывода
 
 Парсер рассчитан на распространённые текстовые структуры RTF-экспорта hh.ru и не является универсальным парсером резюме. Нестандартная структура, необычные заголовки разделов или другой порядок полей могут потребовать изменений парсера. Перед использованием новых вариантов проверяйте их на обезличенных тестовых примерах.
 
@@ -252,7 +254,7 @@ python -m pytest -q
 
 PDF формируется последовательным макетом с автоматическим переносом содержимого между страницами. Сначала проверяется каталог из `HH_RTF2PDF_FONT_DIR` (файлы `DejaVuSans.ttf` и `DejaVuSans-Bold.ttf`, `LiberationSans-Regular.ttf` и `LiberationSans-Bold.ttf` либо `Arial.ttf` и `Arial Bold.ttf`), затем системные пути DejaVu Sans и Liberation Sans в Linux, Arial в Windows и macOS. Если подходящий шрифт не найден, генерация PDF завершается с явной ошибкой. Визуальный результат следует проверять в целевой ОС, особенно для кириллицы и длинных резюме.
 
-### Безопасность и приватность
+## Безопасность и приватность
 
 Загруженный через Telegram RTF и временный PDF находятся в уникальном временном каталоге и удаляются после обработки. Бот не сохраняет загруженные файлы после завершения запроса. CLI, напротив, намеренно сохраняет JSON и PDF в локальный `output/`. Ограничитель потоковой записи применяет лимит 2 МиБ к каждому скачиваемому фрагменту, не позволяя лишним данным занимать диск. Разбор и генерация PDF выполняются вне event loop; одновременно обрабатывается не более трёх конвертаций.
 
@@ -262,8 +264,6 @@ PDF формируется последовательным макетом с а
 
 CI выполняет проверку согласованности зависимостей, `pip-audit`, Ruff, компиляцию байткода, Gitleaks, проектные проверки безопасности, baseline-проверку новых регрессий и pytest. Dependabot еженедельно проверяет зависимости Python и GitHub Actions.
 
-### Лицензия
+## Лицензия
 
 MIT. См. [LICENSE](LICENSE).
-
----
