@@ -338,7 +338,9 @@ def test_long_pdf_story_keeps_first_and_last_synthetic_bullets(
     assert output.read_bytes().startswith(b"%PDF")
 
 
-def test_font_directory_override_is_first_candidate(tmp_path: Path, monkeypatch) -> None:
+def test_font_directory_override_is_first_candidate(
+    tmp_path: Path, monkeypatch
+) -> None:
     import src.pdf_generator as pdf_module
 
     monkeypatch.setenv(pdf_module.FONT_DIR_ENV, str(tmp_path))
