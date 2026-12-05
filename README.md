@@ -1,10 +1,144 @@
 # hh-rtf2pdf
 
-## Description
+[English](#english) | [Русский](#русский)
+
+---
+
+## Русский
+
+### Описание
+
+`hh-rtf2pdf` — Telegram-бот и CLI-утилита для преобразования резюме с hh.ru, экспортированных в RTF, в PDF формата A4 с тёмным оформлением. Разбор документа и генерация PDF выполняются локально.
+
+### Стек
+
+- Python 3.11
+- aiogram 3
+- striprtf
+- ReportLab
+- pytest и Ruff для разработки
+
+### Возможности
+
+- Извлекает имя кандидата, желаемую должность, контактные ссылки, краткое описание, опыт работы, образование, курсы и навыки.
+- Создаёт многостраничный PDF формата A4 с тёмным оформлением.
+- Принимает RTF-файлы через Telegram или локальный CLI.
+- Ограничивает размер входного RTF-файла 20 МиБ и проверяет заголовок RTF до начала разбора.
+- Сохраняет загрузки Telegram в уникальных временных каталогах и удаляет их после обработки.
+- Проверяет лимит размера во время потоковой загрузки, до записи лишних данных на диск.
+- Ограничивает число одновременных конвертаций в Telegram и выполняет разбор/PDF-генерацию в рабочих потоках.
+- Проверяет отслеживаемые файлы и историю Git на распространённые артефакты резюме и шаблоны учётных данных.
+
+### Требования
+
+- Python 3.11
+- Токен Telegram-бота нужен только для запуска бота
+
+### Быстрый старт
+
+Создайте и активируйте виртуальное окружение, затем установите runtime-зависимости.
+
+Linux / macOS:
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+```
+
+Windows PowerShell:
+
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+```
+
+Скопируйте `.env.example` в `.env` и укажите `TELEGRAM_TOKEN`, чтобы запустить бота.
+
+Запуск Telegram-бота:
+
+```bash
+python bot.py
+```
+
+Бот принимает документы с расширением `.rtf`. Файлы размером более 20 МиБ отклоняются. Проверка расширения — только первичный фильтр: парсер также проверяет заголовок RTF.
+
+### Использование CLI
+
+Конвертация конкретного файла:
+
+```bash
+python cli.py path/to/resume.rtf
+```
+
+Если аргумент с путём не указан, CLI выбирает первый файл `*.rtf` из каталога `input/` в лексикографическом порядке:
+
+```bash
+python cli.py
+```
+
+CLI создаёт каталог `output/`, если его ещё нет, и сохраняет туда файлы `<имя-входного-файла>.json` и `<имя-входного-файла>.pdf`. Существующие файлы с такими именами перезаписываются. Каталог `output/` исключён из Git, поскольку JSON и PDF могут содержать персональные данные.
+
+### Конфигурация
+
+| Переменная | Обязательность | По умолчанию | Описание |
+|---|---|---|---|
+| `TELEGRAM_TOKEN` | Для бота | Не задана | Токен Telegram Bot API |
+| `PROXY_URL` | Нет | Не задана | Необязательный URL HTTP- или SOCKS-прокси |
+| `LOG_LEVEL` | Нет | `INFO` | Уровень логирования Python для запуска бота |
+
+Для CLI не нужны файл `.env` и настройки Telegram.
+
+### Разработка
+
+Установите зависимости для разработки:
+
+```bash
+python -m pip install -r requirements-dev.txt
+```
+
+Запустите локальные проверки:
+
+```bash
+python -m ruff check src tests scripts bot.py cli.py
+python -m compileall -q src tests scripts bot.py cli.py
+python scripts/security_scan.py
+python scripts/history_security_scan.py
+python -m pytest -q
+```
+
+Для history-сканера нужен Git checkout с refs и историей, которые требуется проверить. В CI используется полный checkout (`fetch-depth: 0`). Тесты работают только с синтетическими данными. Не коммитьте реальные резюме, сгенерированные PDF, учётные данные или персональные данные.
+
+### Особенности разбора и вывода
+
+Парсер рассчитан на распространённые текстовые структуры RTF-экспорта hh.ru и не является универсальным парсером резюме. Нестандартная структура, необычные заголовки разделов или другой порядок полей могут потребовать изменений парсера. Перед использованием новых вариантов проверяйте их на обезличенных тестовых примерах.
+
+PDF формируется последовательным макетом с автоматическим переносом содержимого между страницами. При выборе шрифта проверяются распространённые пути DejaVu Sans и Liberation Sans в Linux, а также Arial в Windows. Если подходящий шрифт не найден, генерация PDF завершается с явной ошибкой. Визуальный результат следует проверять в целевой ОС, особенно для кириллицы и длинных резюме.
+
+### Безопасность и приватность
+
+Загрузки Telegram записываются в уникальный временный каталог и удаляются после обработки. Ограничитель потоковой записи применяет лимит 20 МиБ к каждому скачиваемому фрагменту, не позволяя лишним данным занимать диск. Разбор и генерация PDF выполняются вне event loop; одновременно обрабатывается не более трёх конвертаций.
+
+В логах ошибок бота фиксируется только класс исключения, а не его сообщение: ошибки парсера и файловой системы могут содержать данные резюме. Отдельный диагностический редактировщик маскирует распространённые форматы email, телефонов и учётных данных. Локальный вывод CLI может содержать персональные данные и должен оставаться вне системы контроля версий.
+
+Проверка отслеживаемых файлов анализирует файлы текущего рабочего дерева, которые отслеживаются Git. Она ищет распространённые форматы дампов резюме, файлы с учётными данными, маркеры приватных ключей, шаблоны токенов, не синтетические email-адреса и отслеживаемые символические ссылки. Проверка истории анализирует имена файлов и blobs, достижимые из локальных Git refs, включая удалённые файлы. Она пропускает бинарные blobs с NUL-байтами и blobs размером более 2 МиБ. Эти проверки эвристические: возможны ложные срабатывания, и они не доказывают, что в репозитории никогда не было секрета. Проверки не заменяют ротацию учётных данных или специализированный сервис поиска секретов. Если учётные данные могли быть раскрыты, замените их.
+
+CI выполняет проверку согласованности зависимостей, `pip-audit`, Ruff, компиляцию байткода, обе проверки безопасности и pytest. Dependabot еженедельно проверяет зависимости Python и GitHub Actions.
+
+### Лицензия
+
+MIT. См. [LICENSE](LICENSE).
+
+---
+
+## English
+
+### Description
 
 A Telegram bot and command-line utility that converts hh.ru resumes exported as RTF into dark-themed A4 PDF files. Parsing and PDF generation run locally.
 
-## Stack
+### Stack
 
 - Python 3.11
 - aiogram 3
@@ -12,7 +146,7 @@ A Telegram bot and command-line utility that converts hh.ru resumes exported as 
 - ReportLab
 - pytest and Ruff for development
 
-## Features
+### Features
 
 - Extracts the candidate name, desired position, contact links, summary, work experience, education, courses, and skills.
 - Generates a dark-themed, multi-page A4 PDF.
@@ -23,12 +157,12 @@ A Telegram bot and command-line utility that converts hh.ru resumes exported as 
 - Limits concurrent Telegram conversions and moves parsing/PDF generation to worker threads.
 - Scans tracked files and Git history for common resume artifacts and credential patterns.
 
-## Requirements
+### Requirements
 
 - Python 3.11
 - A Telegram bot token only when running the Telegram bot
 
-## Quick Start
+### Quick Start
 
 Create and activate a virtual environment, then install runtime dependencies:
 
@@ -58,7 +192,7 @@ python bot.py
 
 The bot accepts documents with the `.rtf` extension. Files larger than 20 MiB are rejected. The extension check is only an initial filter; the parser also validates the RTF header.
 
-## Command-Line Usage
+### Command-Line Usage
 
 Convert a specific file:
 
@@ -74,7 +208,7 @@ python cli.py
 
 The CLI creates `output/` if needed and writes `<input-name>.json` and `<input-name>.pdf` there. Existing files with the same names are overwritten. The output directory is ignored by Git because the JSON and PDF may contain personal data.
 
-## Configuration
+### Configuration
 
 | Variable | Required | Default | Description |
 |---|---|---|---|
@@ -84,7 +218,7 @@ The CLI creates `output/` if needed and writes `<input-name>.json` and `<input-n
 
 The CLI does not require a `.env` file or Telegram configuration.
 
-## Development
+### Development
 
 Install development dependencies:
 
@@ -104,13 +238,13 @@ python -m pytest -q
 
 The history scanner needs a Git checkout with the refs and history you want to inspect. CI uses a full checkout (`fetch-depth: 0`). Tests use synthetic data only. Do not commit real resumes, generated PDFs, credentials, or personal data.
 
-## Parsing and Output Notes
+### Parsing and Output Notes
 
 The parser targets the text layouts commonly found in hh.ru RTF exports; it is not a general-purpose resume parser. Unusual layouts, non-standard section headings, or reordered fields may require parser changes. Validate new layouts with anonymized fixtures before relying on them.
 
 The PDF uses a sequential, page-breakable layout. Font selection checks common DejaVu Sans and Liberation Sans paths on Linux and Arial paths on Windows. If none are available, PDF generation fails with an explicit font error. Visual output should be checked on the target operating system, especially for Cyrillic text and long resumes.
 
-## Security Notes
+### Security Notes
 
 Telegram uploads are written to a unique temporary directory and removed after processing. A bounded writer enforces the 20 MiB limit on every downloaded chunk, preventing an oversized stream from consuming additional disk space. Parsing and PDF generation run outside the event loop, with at most three conversions processed concurrently.
 
@@ -120,6 +254,6 @@ The tracked-file scan checks files in the current working tree that are tracked 
 
 CI runs dependency consistency checks, `pip-audit`, Ruff, bytecode compilation, both security scans, and pytest. Dependabot checks Python and GitHub Actions dependencies weekly.
 
-## License
+### License
 
 MIT. See [LICENSE](LICENSE).
