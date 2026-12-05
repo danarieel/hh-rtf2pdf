@@ -114,6 +114,8 @@ python -m pytest -q
 
 Парсер рассчитан на распространённые текстовые структуры RTF-экспорта hh.ru и не является универсальным парсером резюме. Нестандартная структура, необычные заголовки разделов или другой порядок полей могут потребовать изменений парсера. Перед использованием новых вариантов проверяйте их на обезличенных тестовых примерах.
 
+Поддерживаемый поднабор RTF ограничен документами с корректным заголовком RTF, сбалансированными группами, обычным текстом, вложенными группами, экранированными символами и Unicode-последовательностями, которые обрабатывает `striprtf`. Проверка групп выявляет лишние или незакрытые фигурные скобки до разбора. Это не полноценная реализация спецификации RTF: бинарные блоки `\\binN`, встроенные объекты, изображения, сложные таблицы и произвольные нестандартные destinations не гарантируются. Документы с legacy-кодировками, требующими преобразования байтов по `\\ansicpgN`, также не гарантируют корректную кириллицу.
+
 PDF формируется последовательным макетом с автоматическим переносом содержимого между страницами. При выборе шрифта проверяются распространённые пути DejaVu Sans и Liberation Sans в Linux, а также Arial в Windows. Если подходящий шрифт не найден, генерация PDF завершается с явной ошибкой. Визуальный результат следует проверять в целевой ОС, особенно для кириллицы и длинных резюме.
 
 ### Безопасность и приватность
@@ -241,6 +243,8 @@ The history scanner needs a Git checkout with the refs and history you want to i
 ### Parsing and Output Notes
 
 The parser targets the text layouts commonly found in hh.ru RTF exports; it is not a general-purpose resume parser. Unusual layouts, non-standard section headings, or reordered fields may require parser changes. Validate new layouts with anonymized fixtures before relying on them.
+
+The supported RTF subset is limited to documents with a valid RTF header, balanced groups, plain text, nested groups, escaped symbols, and Unicode sequences handled by `striprtf`. A structural check rejects unmatched opening or closing braces before parsing. This is not a complete RTF implementation: binary payloads such as `\\binN`, embedded objects, images, complex tables, and arbitrary non-standard destinations are not guaranteed. Legacy code pages that require byte-level conversion through `\\ansicpgN` are also not guaranteed to preserve Cyrillic text.
 
 The PDF uses a sequential, page-breakable layout. Font selection checks common DejaVu Sans and Liberation Sans paths on Linux and Arial paths on Windows. If none are available, PDF generation fails with an explicit font error. Visual output should be checked on the target operating system, especially for Cyrillic text and long resumes.
 
