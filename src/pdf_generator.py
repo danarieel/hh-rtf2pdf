@@ -73,7 +73,10 @@ def _font_candidates() -> list[tuple[str, str]]:
         font_dir = Path(configured_dir).expanduser()
         candidates.extend(
             [
-                (str(font_dir / "DejaVuSans.ttf"), str(font_dir / "DejaVuSans-Bold.ttf")),
+                (
+                    str(font_dir / "DejaVuSans.ttf"),
+                    str(font_dir / "DejaVuSans-Bold.ttf"),
+                ),
                 (
                     str(font_dir / "LiberationSans-Regular.ttf"),
                     str(font_dir / "LiberationSans-Bold.ttf"),
