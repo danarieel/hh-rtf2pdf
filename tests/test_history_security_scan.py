@@ -71,6 +71,7 @@ def test_detects_non_synthetic_email_in_old_blob(tmp_path: Path) -> None:
 
     assert any("personal email" in violation for violation in violations)
 
+
 def test_skips_binary_blobs_containing_credential_like_bytes(tmp_path: Path) -> None:
     initialize_repository(tmp_path)
     binary_path = tmp_path / "fixture.bin"
