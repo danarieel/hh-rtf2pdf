@@ -1,53 +1,71 @@
 # hh-rtf2pdf
 
-[English](#english) | [Русский](#русский)
+## Description
 
----
+A Telegram bot and command-line utility that converts hh.ru RTF resumes into dark-themed PDF documents. Resume parsing and PDF generation run locally.
 
-## Русский
+## Stack
 
-Telegram-бот для конвертации резюме из hh.ru в стильный темный PDF.
+- Python 3.11
+- aiogram 3
+- striprtf
+- ReportLab
+- pytest (development)
+- Ruff (development)
 
-**Что делает:**
-Бот принимает файл `.rtf`, скачанный с hh.ru, парсит его (извлекая контакты, опыт, навыки и образование) и генерирует PDF-файл с кастомной версткой (двухколоночная сетка, темная тема).
+## Features
 
-**Стек:** Python, aiogram 3, ReportLab, striprtf.
+- Extracts contact details, work experience, education, courses, skills, and summary text.
+- Generates a dark-themed A4 PDF.
+- Supports Telegram uploads and local CLI conversion.
+- Uses temporary per-request storage for Telegram uploads.
+- Keeps generated files and user-provided resumes out of Git.
+- Scans the current tracked tree and reachable Git history for resume dumps and common credentials.
 
-**Запуск:**
-1. Установите зависимости: `pip install -r requirements.txt`
-2. Создайте `.env` и добавьте `TELEGRAM_TOKEN` (и `PROXY_URL`, если нужно).
-3. Запустите: `python bot.py`
+## Quick Start
 
-**Что ломалось и как починил:**
-1. RTF-файлы hh.ru содержат артефакты форматирования (символы `|`, таблицы). Написал парсер, который очищает текст и разбивает его по ключевым заголовкам.
-2. Проблемы с отступами и переносами строк в ReportLab. Решил через использование `<br/>` и настройку `ParagraphStyle`.
-3. Сетевые таймауты Telegram в WSL. Решил добавлением поддержки SOCKS5-прокси через `aiohttp-socks`.
+1. Create and activate a virtual environment.
+2. Install runtime dependencies: `python -m pip install -r requirements.txt`.
+3. Copy `.env.example` to `.env` and set `TELEGRAM_TOKEN`.
+4. Start the Telegram bot: `python bot.py`.
+5. Convert a local resume: `python cli.py path/to/resume.rtf`.
 
-**Ограничения:** Работает только с форматом .rtf. Нейросети и внешние API не используются, всё разбирается локально регулярными выражениями. Файлы не сохраняются.
+The CLI writes JSON and PDF artifacts to `output/`. The directory is ignored by Git.
 
-**Лицензия:** MIT
+## Development
 
----
+Install development dependencies:
 
-## English
+```bash
+python -m pip install -r requirements-dev.txt
+```
 
-Telegram bot for converting hh.ru resumes into stylish dark-themed PDFs.
+Run the checks:
 
-**What it does:**
-The bot accepts an `.rtf` file downloaded from hh.ru, parses it (extracting contacts, experience, skills, and education), and generates a custom-layout PDF (two-column grid, dark theme).
+```bash
+python -m ruff check src tests scripts bot.py cli.py
+python -m compileall -q src tests scripts bot.py cli.py
+python scripts/security_scan.py
+python scripts/history_security_scan.py
+python -m pytest -q
+```
 
-**Stack:** Python, aiogram 3, ReportLab, striprtf.
+Tests use synthetic data only. Do not commit real resumes, generated PDFs, credentials, or personal data.
 
-**Usage:**
-1. Install dependencies: `pip install -r requirements.txt`
-2. Create `.env` and add `TELEGRAM_TOKEN` (and `PROXY_URL` if needed).
-3. Run: `python bot.py`
+## Environment
 
-**What broke & how I fixed it:**
-1. hh.ru RTF files contain formatting artifacts (`|` symbols, tables). Wrote a parser that cleans the text and splits it by key headings.
-2. Layout issues in ReportLab. Fixed by using `<br/>` and tuning `ParagraphStyle`.
-3. Telegram network timeouts in WSL. Fixed by adding SOCKS5 proxy support via `aiohttp-socks`.
+| Variable | Required | Description |
+|---|---|---|
+| `TELEGRAM_TOKEN` | Yes, for the bot | Telegram Bot API token |
+| `PROXY_URL` | No | Optional HTTP/SOCKS proxy URL |
+| `LOG_LEVEL` | No | Python logging level; defaults to `INFO` |
 
-**Limitations:** Works only with .rtf files. No neural networks or external APIs are used; everything is parsed locally with regular expressions. Files are not stored.
+## Security Notes
 
-**License:** MIT
+Telegram uploads are written to a unique temporary directory and removed after processing. Error responses do not include raw exception details. Bot failure logs record only the exception class, not the exception message, because parser and filesystem errors can contain resume data. The standalone diagnostic redactor masks common email, phone, and credential patterns. Local CLI output may contain personal data and must remain outside version control.
+
+The tracked-file security scan blocks common resume dump formats, credential files, private-key markers, common token patterns, and tracked symlinks. A separate history scan checks blobs and filenames reachable from local Git refs, including deleted files. CI fetches full history so the check is not limited to a shallow checkout. A separate history scan checks blobs and filenames reachable from local Git refs, including deleted files. CI fetches full history so the check is not limited to the shallow checkout. The Telegram handler limits concurrent conversions and runs parsing/PDF generation outside the event loop. CI runs `pip-audit` against the pinned runtime and development dependency set. The history scan skips binary blobs and blobs larger than 2 MiB. Pattern-based scanning can produce false positives and cannot prove that a repository has never contained a secret. Rotate any credential that may have been exposed.
+
+## License
+
+MIT
