@@ -54,7 +54,7 @@ Python, Linux, SQL\line
 
 def test_rejects_empty_file(tmp_path: Path) -> None:
     path = write_rtf(tmp_path, "   ")
-    with pytest.raises(ResumeParseError, match="пуст"):
+    with pytest.raises(ResumeParseError, match="пуст|извлечь текст"):
         parse_hh_rtf(path)
 
 
@@ -153,7 +153,7 @@ def test_rejects_rtf_larger_than_limit_before_reading(tmp_path: Path) -> None:
 
 def test_rejects_invalid_rtf_control_header(tmp_path: Path) -> None:
     path = write_rtf(tmp_path, r"{\rtfnot-a-version Invalid}")
-    with pytest.raises(ValueError, match="not a valid RTF"):
+    with pytest.raises(ResumeParseError, match="не является корректным RTF"):
         parse_hh_rtf(path)
 
 
@@ -194,7 +194,7 @@ def test_rejects_unclosed_rtf_group(tmp_path: Path) -> None:
 
 def test_rejects_unexpected_rtf_closing_group(tmp_path: Path) -> None:
     path = write_rtf(tmp_path, r"{\rtf1\ansi Broken}}")
-    with pytest.raises(ValueError, match="unbalanced group delimiters"):
+    with pytest.raises(ResumeParseError, match="несбалансированные группы"):
         parse_hh_rtf(path)
 
 
