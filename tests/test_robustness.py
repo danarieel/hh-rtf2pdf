@@ -481,7 +481,6 @@ def test_bot_generic_error_is_redacted_from_user_and_logs(
 
 def test_status_delete_telegram_bad_request_does_not_escape(monkeypatch) -> None:
     import asyncio
-    from pathlib import Path
     from types import SimpleNamespace
 
     import src.bot as bot_module
