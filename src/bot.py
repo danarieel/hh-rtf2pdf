@@ -5,6 +5,7 @@ import logging
 import os
 import tempfile
 from pathlib import Path
+from typing import BinaryIO, cast
 
 from aiogram import Bot, Dispatcher, F, types
 from aiogram.client.session.aiohttp import AiohttpSession
@@ -22,6 +23,31 @@ PROCESSING_SEMAPHORE = asyncio.Semaphore(3)
 load_dotenv()
 dp = Dispatcher()
 bot: Bot | None = None
+
+
+class LimitedWriter:
+    """Write a binary stream without exceeding a configured byte limit."""
+
+    def __init__(self, stream: BinaryIO, max_bytes: int) -> None:
+        self._stream = stream
+        self._max_bytes = max_bytes
+        self.bytes_written = 0
+
+    def write(self, chunk: bytes) -> int:
+        """Write one chunk or reject it before the size limit is exceeded."""
+        if self.bytes_written + len(chunk) > self._max_bytes:
+            raise ValueError("Downloaded document exceeds the size limit")
+        written = self._stream.write(chunk)
+        self.bytes_written += written
+        return written
+
+    def flush(self) -> None:
+        """Flush buffered bytes to the underlying file."""
+        self._stream.flush()
+
+    def seek(self, offset: int, whence: int = 0) -> int:
+        """Expose the seek operation required by aiogram's binary download API."""
+        return self._stream.seek(offset, whence)
 
 
 def create_bot() -> Bot:
@@ -72,7 +98,12 @@ async def handle_document(message: types.Message) -> None:
                 input_path = Path(temp_dir) / "resume.rtf"
                 output_path = Path(temp_dir) / "resume.pdf"
 
-                await bot.download(document, destination=input_path)
+                with input_path.open("wb") as file_handle:
+                    limited_writer = LimitedWriter(file_handle, MAX_DOCUMENT_SIZE)
+                    await bot.download(
+                        document,
+                        destination=cast(BinaryIO, limited_writer),
+                    )
                 if input_path.stat().st_size > MAX_DOCUMENT_SIZE:
                     raise ValueError("Downloaded document exceeds the size limit")
                 data = await asyncio.to_thread(parse_hh_rtf, input_path)

@@ -18,7 +18,8 @@ A Telegram bot and command-line utility that converts hh.ru RTF resumes into dar
 - Extracts contact details, work experience, education, courses, skills, and summary text.
 - Generates a dark-themed A4 PDF.
 - Supports Telegram uploads and local CLI conversion.
-- Uses temporary per-request storage for Telegram uploads.
+- Stores Telegram uploads in unique temporary directories and removes them after processing.
+- Enforces the 20 MiB Telegram upload limit while streaming, before oversized chunks reach disk.
 - Keeps generated files and user-provided resumes out of Git.
 - Scans the current tracked tree and reachable Git history for resume dumps and common credentials.
 
@@ -62,9 +63,11 @@ Tests use synthetic data only. Do not commit real resumes, generated PDFs, crede
 
 ## Security Notes
 
-Telegram uploads are written to a unique temporary directory and removed after processing. Error responses do not include raw exception details. Bot failure logs record only the exception class, not the exception message, because parser and filesystem errors can contain resume data. The standalone diagnostic redactor masks common email, phone, and credential patterns. Local CLI output may contain personal data and must remain outside version control.
+Telegram uploads are written to a unique temporary directory and removed after processing. A bounded writer enforces the 20 MiB limit on every downloaded chunk, preventing an oversized stream from consuming additional disk space. Error responses do not include raw exception details. Bot failure logs record only the exception class, not the exception message, because parser and filesystem errors can contain resume data. The standalone diagnostic redactor masks common email, phone, and credential patterns. Local CLI output may contain personal data and must remain outside version control.
 
-The tracked-file security scan blocks common resume dump formats, credential files, private-key markers, common token patterns, and tracked symlinks. A separate history scan checks blobs and filenames reachable from local Git refs, including deleted files. CI fetches full history so the check is not limited to a shallow checkout. A separate history scan checks blobs and filenames reachable from local Git refs, including deleted files. CI fetches full history so the check is not limited to the shallow checkout. The Telegram handler limits concurrent conversions and runs parsing/PDF generation outside the event loop. CI runs `pip-audit` against the pinned runtime and development dependency set. The history scan skips binary blobs and blobs larger than 2 MiB. Pattern-based scanning can produce false positives and cannot prove that a repository has never contained a secret. Rotate any credential that may have been exposed.
+The tracked-file scan blocks common resume dump formats, credential files, private-key markers, common token patterns, and tracked symlinks. The history scan checks blobs and filenames reachable from local Git refs, including deleted files. CI fetches full history with `fetch-depth: 0`. The history scan skips binary blobs and blobs larger than 2 MiB. Pattern-based scanning can produce false positives and cannot prove that a repository has never contained a secret. Rotate any credential that may have been exposed.
+
+The Telegram handler limits concurrent conversions and runs parsing/PDF generation outside the event loop. CI runs `pip-audit` against the pinned runtime and development dependency set.
 
 ## License
 
