@@ -12,7 +12,7 @@
 
 ### Стек
 
-- Python 3.11
+- Python 3.10+ (CI: 3.10 and 3.12)
 - aiogram 3
 - striprtf
 - ReportLab
@@ -23,7 +23,7 @@
 - Извлекает имя кандидата, желаемую должность, контактные ссылки, краткое описание, опыт работы, образование, курсы и навыки.
 - Создаёт многостраничный PDF формата A4 с тёмным оформлением.
 - Принимает RTF-файлы через Telegram или локальный CLI.
-- Ограничивает размер входного RTF-файла 20 МиБ и проверяет заголовок RTF до начала разбора.
+- Ограничивает размер Telegram-загрузки 2 МиБ; CLI-парсер принимает RTF до 20 МиБ и проверяет заголовок до начала разбора.
 - Сохраняет загрузки Telegram в уникальных временных каталогах и удаляет их после обработки.
 - Проверяет лимит размера во время потоковой загрузки, до записи лишних данных на диск.
 - Ограничивает число одновременных конвертаций в Telegram и выполняет разбор/PDF-генерацию в рабочих потоках.
@@ -31,7 +31,7 @@
 
 ### Требования
 
-- Python 3.11
+- Python 3.10+ (CI: 3.10 and 3.12)
 - Токен Telegram-бота нужен только для запуска бота
 
 ### Быстрый старт
@@ -62,7 +62,7 @@ python -m pip install -r requirements.txt
 python bot.py
 ```
 
-Бот принимает документы с расширением `.rtf`. Файлы размером более 20 МиБ отклоняются. Проверка расширения — только первичный фильтр: парсер также проверяет заголовок RTF.
+Бот принимает документы с расширением `.rtf`. Файлы размером более 2 МиБ отклоняются до скачивания; дополнительно лимит проверяется по фактическому размеру. Проверка расширения — только первичный фильтр: парсер также проверяет заголовок RTF.
 
 ### Использование CLI
 
@@ -87,6 +87,7 @@ CLI создаёт каталог `output/`, если его ещё нет, и �
 | `TELEGRAM_TOKEN` | Для бота | Не задана | Токен Telegram Bot API |
 | `PROXY_URL` | Нет | Не задана | Необязательный URL HTTP- или SOCKS-прокси |
 | `LOG_LEVEL` | Нет | `INFO` | Уровень логирования Python для запуска бота |
+| `HH_RTF2PDF_FONT_DIR` | Нет | Системные пути | Каталог с DejaVu Sans, Liberation Sans или Arial (обычный и жирный файлы) |
 
 Для CLI не нужны файл `.env` и настройки Telegram.
 
@@ -102,6 +103,7 @@ python -m pip install -r requirements-dev.txt
 
 ```bash
 python -m ruff check src tests scripts bot.py cli.py
+python -m pytest -q
 python -m compileall -q src tests scripts bot.py cli.py
 python scripts/security_scan.py
 python scripts/history_security_scan.py
@@ -116,11 +118,11 @@ python -m pytest -q
 
 Поддерживаемый поднабор RTF ограничен документами с корректным заголовком RTF, сбалансированными группами, обычным текстом, вложенными группами, экранированными символами и Unicode-последовательностями, которые обрабатывает `striprtf`. Проверка групп выявляет лишние или незакрытые фигурные скобки до разбора. Это не полноценная реализация спецификации RTF: бинарные блоки `\\binN`, встроенные объекты, изображения, сложные таблицы и произвольные нестандартные destinations не гарантируются. Документы с legacy-кодировками, требующими преобразования байтов по `\\ansicpgN`, также не гарантируют корректную кириллицу.
 
-PDF формируется последовательным макетом с автоматическим переносом содержимого между страницами. При выборе шрифта проверяются распространённые пути DejaVu Sans и Liberation Sans в Linux, а также Arial в Windows. Если подходящий шрифт не найден, генерация PDF завершается с явной ошибкой. Визуальный результат следует проверять в целевой ОС, особенно для кириллицы и длинных резюме.
+PDF формируется последовательным макетом с автоматическим переносом содержимого между страницами. Сначала проверяется каталог из `HH_RTF2PDF_FONT_DIR` (файлы `DejaVuSans.ttf` и `DejaVuSans-Bold.ttf`, `LiberationSans-Regular.ttf` и `LiberationSans-Bold.ttf` либо `Arial.ttf` и `Arial Bold.ttf`), затем системные пути DejaVu Sans и Liberation Sans в Linux, Arial в Windows и macOS. Если подходящий шрифт не найден, генерация PDF завершается с явной ошибкой. Визуальный результат следует проверять в целевой ОС, особенно для кириллицы и длинных резюме.
 
 ### Безопасность и приватность
 
-Загрузки Telegram записываются в уникальный временный каталог и удаляются после обработки. Ограничитель потоковой записи применяет лимит 20 МиБ к каждому скачиваемому фрагменту, не позволяя лишним данным занимать диск. Разбор и генерация PDF выполняются вне event loop; одновременно обрабатывается не более трёх конвертаций.
+Загруженный через Telegram RTF и временный PDF находятся в уникальном временном каталоге и удаляются после обработки. Бот не сохраняет загруженные файлы после завершения запроса. CLI, напротив, намеренно сохраняет JSON и PDF в локальный `output/`. Ограничитель потоковой записи применяет лимит 20 МиБ к каждому скачиваемому фрагменту, не позволяя лишним данным занимать диск. Разбор и генерация PDF выполняются вне event loop; одновременно обрабатывается не более трёх конвертаций.
 
 В логах ошибок бота фиксируется только класс исключения, а не его сообщение: ошибки парсера и файловой системы могут содержать данные резюме. Отдельный диагностический редактировщик маскирует распространённые форматы email, телефонов и учётных данных. Локальный вывод CLI может содержать персональные данные и должен оставаться вне системы контроля версий.
 
@@ -142,7 +144,7 @@ A Telegram bot and command-line utility that converts hh.ru resumes exported as 
 
 ### Stack
 
-- Python 3.11
+- Python 3.10+ (CI: 3.10 and 3.12)
 - aiogram 3
 - striprtf
 - ReportLab
@@ -161,7 +163,7 @@ A Telegram bot and command-line utility that converts hh.ru resumes exported as 
 
 ### Requirements
 
-- Python 3.11
+- Python 3.10+ (CI: 3.10 and 3.12)
 - A Telegram bot token only when running the Telegram bot
 
 ### Quick Start
@@ -192,7 +194,7 @@ Start the Telegram bot:
 python bot.py
 ```
 
-The bot accepts documents with the `.rtf` extension. Files larger than 20 MiB are rejected. The extension check is only an initial filter; the parser also validates the RTF header.
+The bot accepts documents with the `.rtf` extension. Telegram files larger than 2 MiB are rejected before download and checked again by actual downloaded size. The extension check is only an initial filter; the parser also validates the RTF header. The CLI parser accepts RTF files up to 20 MiB.
 
 ### Command-Line Usage
 
@@ -217,6 +219,7 @@ The CLI creates `output/` if needed and writes `<input-name>.json` and `<input-n
 | `TELEGRAM_TOKEN` | For the bot | None | Telegram Bot API token |
 | `PROXY_URL` | No | None | Optional HTTP or SOCKS proxy URL |
 | `LOG_LEVEL` | No | `INFO` | Python logging level used by the bot launcher |
+| `HH_RTF2PDF_FONT_DIR` | No | System paths | Directory containing a regular and bold DejaVu Sans, Liberation Sans, or Arial font pair |
 
 The CLI does not require a `.env` file or Telegram configuration.
 
@@ -228,7 +231,7 @@ Install development dependencies:
 python -m pip install -r requirements-dev.txt
 ```
 
-Run the local checks:
+Run the tests and local checks:
 
 ```bash
 python -m ruff check src tests scripts bot.py cli.py
@@ -246,11 +249,11 @@ The parser targets the text layouts commonly found in hh.ru RTF exports; it is n
 
 The supported RTF subset is limited to documents with a valid RTF header, balanced groups, plain text, nested groups, escaped symbols, and Unicode sequences handled by `striprtf`. A structural check rejects unmatched opening or closing braces before parsing. This is not a complete RTF implementation: binary payloads such as `\\binN`, embedded objects, images, complex tables, and arbitrary non-standard destinations are not guaranteed. Legacy code pages that require byte-level conversion through `\\ansicpgN` are also not guaranteed to preserve Cyrillic text.
 
-The PDF uses a sequential, page-breakable layout. Font selection checks common DejaVu Sans and Liberation Sans paths on Linux and Arial paths on Windows. If none are available, PDF generation fails with an explicit font error. Visual output should be checked on the target operating system, especially for Cyrillic text and long resumes.
+The PDF uses a sequential, page-breakable layout. Font selection first checks `HH_RTF2PDF_FONT_DIR` for DejaVu Sans, Liberation Sans, or Arial font pairs, then checks common DejaVu Sans and Liberation Sans paths on Linux and Arial paths on Windows and macOS. If none are available, PDF generation fails with an explicit font error. Visual output should be checked on the target operating system, especially for Cyrillic text and long resumes.
 
 ### Security Notes
 
-Telegram uploads are written to a unique temporary directory and removed after processing. A bounded writer enforces the 20 MiB limit on every downloaded chunk, preventing an oversized stream from consuming additional disk space. Parsing and PDF generation run outside the event loop, with at most three conversions processed concurrently.
+Telegram uploads and the temporary PDF are kept in a unique temporary directory and removed after processing. The bot does not retain uploaded files after the request completes. The CLI intentionally writes JSON and PDF files to the local `output/` directory. A bounded writer enforces the 20 MiB limit on every downloaded chunk, preventing an oversized stream from consuming additional disk space. Parsing and PDF generation run outside the event loop, with at most three conversions processed concurrently.
 
 Bot failure logs record only the exception class, not the exception message, because parser and filesystem errors can contain resume data. The standalone diagnostic redactor masks common email, phone, and credential patterns. Local CLI output may contain personal data and must remain outside version control.
 

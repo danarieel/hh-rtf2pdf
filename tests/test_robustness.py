@@ -52,7 +52,10 @@ def test_month_and_year_inside_bullet_do_not_start_a_job(tmp_path: Path) -> None
     result = parse_hh_rtf(path)
 
     assert len(result["experience"]) == 1
-    assert "Improved a process in марте 2023 года." in result["experience"][0]["bullets"]
+    assert (
+        "Improved a process in марте 2023 года."
+        in result["experience"][0]["bullets"]
+    )
 
 
 def test_unprefixed_description_is_kept_as_bullet(tmp_path: Path) -> None:
@@ -148,7 +151,7 @@ def test_section_heading_is_not_matched_inside_a_sentence(tmp_path: Path) -> Non
 
 
 def test_rtf_without_resume_content_is_rejected(tmp_path: Path) -> None:
-    path = write_rtf(tmp_path, "   ")
+    path = write_rtf(tmp_path, "Опыт работы")
     with pytest.raises(ValueError, match="резюме|данные"):
         parse_hh_rtf(path)
 
@@ -262,3 +265,70 @@ def test_cli_reports_resume_parse_error_without_traceback(
     assert exc_info.value.code == 1
     assert "Некорректное резюме" in captured.err
     assert "Traceback" not in captured.err
+
+
+def test_two_recognized_education_institutions_are_kept(tmp_path: Path) -> None:
+    path = write_rtf(
+        tmp_path,
+        "Fictional Candidate",
+        "Образование",
+        "2020",
+        "Example University",
+        "Faculty of Science",
+        "2018",
+        "Example Institute",
+        "Diploma in Systems Design",
+    )
+
+    result = parse_hh_rtf(path)
+
+    assert len(result["education"]) == 2
+    assert result["education"][0]["institution"] == "Example University"
+    assert result["education"][1]["institution"] == "Example Institute"
+
+
+def test_xml_text_escapes_all_markup_delimiters() -> None:
+    from src.pdf_generator import _escape_text
+
+    assert _escape_text('& < > " \'') == (
+        "&amp; &lt; &gt; &quot; &apos;"
+    )
+
+
+def test_long_pdf_story_keeps_first_and_last_synthetic_bullets(
+    monkeypatch, tmp_path: Path
+) -> None:
+    from reportlab.platypus import Paragraph
+
+    import src.pdf_generator as pdf_module
+
+    captured_text: list[str] = []
+    original_build = pdf_module.SimpleDocTemplate.build
+
+    def capture_story(self, story, *args, **kwargs):
+        captured_text.extend(
+            item.getPlainText() for item in story if isinstance(item, Paragraph)
+        )
+        return original_build(self, story, *args, **kwargs)
+
+    monkeypatch.setattr(pdf_module.SimpleDocTemplate, "build", capture_story)
+    output = tmp_path / "captured-long.pdf"
+    jobs = [
+        {
+            "company": f"Synthetic Company {job_index}",
+            "role": "Operations Coordinator",
+            "dates": "2020 — 2025",
+            "bullets": [
+                f"Unique synthetic accomplishment {job_index}-{bullet_index} "
+                + "with additional neutral detail. " * 4
+                for bullet_index in range(8)
+            ],
+        }
+        for job_index in range(15)
+    ]
+
+    pdf_module.generate_pdf({"name": "Fictional Candidate", "experience": jobs}, output)
+
+    assert any("Unique synthetic accomplishment 0-0" in text for text in captured_text)
+    assert any("Unique synthetic accomplishment 14-7" in text for text in captured_text)
+    assert output.read_bytes().startswith(b"%PDF")

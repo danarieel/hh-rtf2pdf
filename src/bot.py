@@ -128,8 +128,12 @@ async def handle_document(message: types.Message) -> None:
                 )
     except ResumeParseError as error:
         await message.answer(str(error))
-    except Exception:
-        LOGGER.exception("Resume processing failed")
+    except Exception as error:
+        safe_error = RuntimeError(type(error).__name__)
+        LOGGER.exception(
+            "Resume processing failed",
+            exc_info=(type(safe_error), safe_error, error.__traceback__),
+        )
         await message.answer(
             "Не удалось обработать файл. Попробуй проверить RTF-документ."
         )

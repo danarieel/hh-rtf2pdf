@@ -49,20 +49,20 @@ jobs:
         run: python -m ruff check src tests scripts bot.py cli.py
       - name: Compile
         run: python -m compileall -q src tests scripts bot.py cli.py
-      - name: Scan tracked files
-        run: python scripts/security_scan.py
-      - name: Scan Git history
-        run: python scripts/history_security_scan.py
       - name: Run tests
         run: python -m pytest -q
 
   secret-scan:
     runs-on: ubuntu-24.04
+    permissions: {}
     timeout-minutes: 10
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-      - name: Scan Git history with Gitleaks
-        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
+      - name: Clone public repository without credentials
+        run: |
+          git clone --no-checkout --no-tags "https://github.com/${GITHUB_REPOSITORY}.git" .
+          git fetch --no-tags origin "${GITHUB_REF}"
+          git checkout --detach FETCH_HEAD
+      - name: Scan tracked files
+        run: python3 scripts/security_scan.py
+      - name: Scan Git history
+        run: python3 scripts/history_security_scan.py
