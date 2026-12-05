@@ -187,13 +187,13 @@ Python, Linux
 
 
 def test_rejects_unclosed_rtf_group(tmp_path: Path) -> None:
-    path = write_rtf(tmp_path, r"{\\rtf1\\ansi Broken")
+    path = write_rtf(tmp_path, r"{\rtf1\ansi Broken")
     with pytest.raises(ValueError, match="unbalanced group delimiters"):
         parse_hh_rtf(path)
 
 
 def test_rejects_unexpected_rtf_closing_group(tmp_path: Path) -> None:
-    path = write_rtf(tmp_path, r"{\\rtf1\\ansi Broken}}")
+    path = write_rtf(tmp_path, r"{\rtf1\ansi Broken}}")
     with pytest.raises(ValueError, match="unbalanced group delimiters"):
         parse_hh_rtf(path)
 
@@ -201,7 +201,7 @@ def test_rejects_unexpected_rtf_closing_group(tmp_path: Path) -> None:
 def test_accepts_nested_groups_and_escaped_braces(tmp_path: Path) -> None:
     path = write_rtf(
         tmp_path,
-        r"{\\rtf1\\ansi Candidate \\{literal\\} {\\b bold}}",
+        r"{\rtf1\ansi Candidate \{literal\} {\b bold}}",
     )
     result = parse_hh_rtf(path)
 
