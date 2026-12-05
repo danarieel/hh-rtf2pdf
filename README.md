@@ -1,8 +1,6 @@
 # hh-rtf2pdf
 
-[English](#english) | [Русский](#русский)
-
----
+[EN](#english) | [RU](#русский)
 
 ## English
 
@@ -135,6 +133,8 @@ CI runs dependency consistency checks, `pip-audit`, Ruff, bytecode compilation, 
 
 MIT. See [LICENSE](LICENSE).
 
+---
+
 ## Русский
 
 ### Описание
@@ -265,5 +265,3 @@ CI выполняет проверку согласованности завис
 ### Лицензия
 
 MIT. См. [LICENSE](LICENSE).
-
----
