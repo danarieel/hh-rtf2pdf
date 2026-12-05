@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from src.parser import parse_hh_rtf
+from src.parser import ResumeParseError, parse_hh_rtf
 
 
 def write_rtf(tmp_path: Path, *lines: str) -> Path:
@@ -398,3 +398,152 @@ def test_cli_default_input_uses_sorted_file_and_creates_output(
     assert parsed_paths == [Path("input/a-first.rtf")]
     assert (tmp_path / "output" / "a-first.json").is_file()
     assert (tmp_path / "output" / "a-first.pdf").is_file()
+
+
+def test_bot_reports_parser_error_without_exposing_temporary_path(monkeypatch) -> None:
+    import asyncio
+    from types import SimpleNamespace
+
+    import src.bot as bot_module
+
+    class FakeStatusMessage:
+        async def delete(self) -> None:
+            return None
+
+    class FakeMessage:
+        document = SimpleNamespace(file_name="resume.rtf", file_size=4)
+
+        def __init__(self) -> None:
+            self.answers: list[str] = []
+
+        async def answer(self, text: str) -> FakeStatusMessage:
+            self.answers.append(text)
+            return FakeStatusMessage()
+
+    class FakeBot:
+        async def download(self, _document, destination) -> None:
+            destination.write(b"synthetic")
+
+    def reject_resume(_path: Path) -> dict:
+        raise ResumeParseError("Не удалось разобрать резюме.")
+
+    message = FakeMessage()
+    monkeypatch.setattr(bot_module, "bot", FakeBot())
+    monkeypatch.setattr(bot_module, "parse_hh_rtf", reject_resume)
+
+    asyncio.run(bot_module.handle_document(message))
+
+    assert "Не удалось разобрать резюме." in message.answers
+    assert not any("hh-rtf2pdf-" in answer for answer in message.answers)
+
+
+def test_bot_generic_error_is_redacted_from_user_and_logs(
+    monkeypatch, caplog
+) -> None:
+    import asyncio
+    import logging
+    from types import SimpleNamespace
+
+    import src.bot as bot_module
+
+    secret_text = "synthetic private resume contents"
+
+    class FakeStatusMessage:
+        async def delete(self) -> None:
+            return None
+
+    class FakeMessage:
+        document = SimpleNamespace(file_name="resume.rtf", file_size=4)
+
+        def __init__(self) -> None:
+            self.answers: list[str] = []
+
+        async def answer(self, text: str) -> FakeStatusMessage:
+            self.answers.append(text)
+            return FakeStatusMessage()
+
+    class FakeBot:
+        async def download(self, _document, _destination) -> None:
+            raise RuntimeError(secret_text)
+
+    message = FakeMessage()
+    monkeypatch.setattr(bot_module, "bot", FakeBot())
+
+    with caplog.at_level(logging.ERROR, logger="src.bot"):
+        asyncio.run(bot_module.handle_document(message))
+
+    assert any("Не удалось обработать файл" in answer for answer in message.answers)
+    assert secret_text not in " ".join(message.answers)
+    assert secret_text not in caplog.text
+
+
+def test_status_delete_telegram_bad_request_does_not_escape(monkeypatch) -> None:
+    import asyncio
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    import src.bot as bot_module
+
+    class FakeTelegramBadRequest(Exception):
+        pass
+
+    class FakeStatusMessage:
+        async def delete(self) -> None:
+            raise FakeTelegramBadRequest("message already deleted")
+
+    class FakeMessage:
+        document = SimpleNamespace(file_name="resume.rtf", file_size=4)
+        sent = False
+
+        async def answer(self, _text: str) -> FakeStatusMessage:
+            return FakeStatusMessage()
+
+        async def answer_document(self, *_args, **_kwargs) -> None:
+            self.sent = True
+
+    class FakeBot:
+        async def download(self, _document, destination) -> None:
+            destination.write(b"synthetic")
+
+    monkeypatch.setattr(bot_module, "TelegramBadRequest", FakeTelegramBadRequest)
+    monkeypatch.setattr(bot_module, "bot", FakeBot())
+    monkeypatch.setattr(bot_module, "parse_hh_rtf", lambda _path: {"name": "Synthetic"})
+
+    def fake_generate(_data: dict, output_path: Path) -> None:
+        output_path.write_bytes(b"%PDF-1.4 synthetic")
+
+    monkeypatch.setattr(bot_module, "generate_pdf", fake_generate)
+    message = FakeMessage()
+
+    asyncio.run(bot_module.handle_document(message))
+
+    assert message.sent
+
+
+def test_bot_session_is_closed_after_polling_stops(monkeypatch) -> None:
+    import asyncio
+
+    import src.bot as bot_module
+
+    class FakeSession:
+        closed = False
+
+        async def close(self) -> None:
+            self.closed = True
+
+    class FakeBot:
+        def __init__(self) -> None:
+            self.session = FakeSession()
+
+    fake_bot = FakeBot()
+    monkeypatch.setattr(bot_module, "bot", None)
+    monkeypatch.setattr(bot_module, "create_bot", lambda: fake_bot)
+
+    async def stop_polling(_bot) -> None:
+        return None
+
+    monkeypatch.setattr(bot_module.dp, "start_polling", stop_polling)
+
+    asyncio.run(bot_module.main())
+
+    assert fake_bot.session.closed
