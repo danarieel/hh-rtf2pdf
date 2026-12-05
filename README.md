@@ -86,7 +86,6 @@ CLI создаёт каталог `output/`, если его ещё нет, и �
 |---|---|---|---|
 | `TELEGRAM_TOKEN` | Для бота | Не задана | Токен Telegram Bot API |
 | `PROXY_URL` | Нет | Не задана | Необязательный URL HTTP- или SOCKS-прокси |
-| `LOG_LEVEL` | Нет | `INFO` | Уровень логирования Python для запуска бота |
 | `HH_RTF2PDF_FONT_DIR` | Нет | Системные пути | Каталог с DejaVu Sans, Liberation Sans или Arial (обычный и жирный файлы) |
 
 Для CLI не нужны файл `.env` и настройки Telegram.
@@ -121,13 +120,13 @@ PDF формируется последовательным макетом с а
 
 ### Безопасность и приватность
 
-Загруженный через Telegram RTF и временный PDF находятся в уникальном временном каталоге и удаляются после обработки. Бот не сохраняет загруженные файлы после завершения запроса. CLI, напротив, намеренно сохраняет JSON и PDF в локальный `output/`. Ограничитель потоковой записи применяет лимит 20 МиБ к каждому скачиваемому фрагменту, не позволяя лишним данным занимать диск. Разбор и генерация PDF выполняются вне event loop; одновременно обрабатывается не более трёх конвертаций.
+Загруженный через Telegram RTF и временный PDF находятся в уникальном временном каталоге и удаляются после обработки. Бот не сохраняет загруженные файлы после завершения запроса. CLI, напротив, намеренно сохраняет JSON и PDF в локальный `output/`. Ограничитель потоковой записи применяет лимит 2 МиБ к каждому скачиваемому фрагменту, не позволяя лишним данным занимать диск. Разбор и генерация PDF выполняются вне event loop; одновременно обрабатывается не более трёх конвертаций.
 
 В логах ошибок бота фиксируется только класс исключения, а не его сообщение: ошибки парсера и файловой системы могут содержать данные резюме. Отдельный диагностический редактировщик маскирует распространённые форматы email, телефонов и учётных данных. Локальный вывод CLI может содержать персональные данные и должен оставаться вне системы контроля версий.
 
 Проверка отслеживаемых файлов анализирует файлы текущего рабочего дерева, которые отслеживаются Git. Она ищет распространённые форматы дампов резюме, файлы с учётными данными, маркеры приватных ключей, шаблоны токенов, не синтетические email-адреса и отслеживаемые символические ссылки. Проверка истории анализирует имена файлов и blobs, достижимые из локальных Git refs, включая удалённые файлы. Она пропускает бинарные blobs с NUL-байтами и blobs размером более 2 МиБ. Эти проверки эвристические: возможны ложные срабатывания, и они не доказывают, что в репозитории никогда не было секрета. Проверки не заменяют ротацию учётных данных или специализированный сервис поиска секретов. Если учётные данные могли быть раскрыты, замените их.
 
-CI выполняет проверку согласованности зависимостей, `pip-audit`, Ruff, компиляцию байткода, обе проверки безопасности и pytest. Dependabot еженедельно проверяет зависимости Python и GitHub Actions.
+CI выполняет проверку согласованности зависимостей, `pip-audit`, Ruff, компиляцию байткода, Gitleaks, проектные проверки безопасности, baseline-проверку новых регрессий и pytest. Dependabot еженедельно проверяет зависимости Python и GitHub Actions.
 
 ### Лицензия
 
@@ -154,7 +153,7 @@ A Telegram bot and command-line utility that converts hh.ru resumes exported as 
 - Extracts the candidate name, desired position, contact links, summary, work experience, education, courses, and skills.
 - Generates a dark-themed, multi-page A4 PDF.
 - Accepts RTF files through Telegram or the local CLI.
-- Limits RTF input to 20 MiB and validates the RTF header before parsing.
+- Limits Telegram uploads to 2 MiB and CLI RTF input to 20 MiB; validates the RTF header before parsing.
 - Stores Telegram uploads in unique temporary directories and removes them after processing.
 - Enforces the Telegram download limit while streaming, before oversized chunks reach disk.
 - Limits concurrent Telegram conversions and moves parsing/PDF generation to worker threads.
@@ -217,7 +216,6 @@ The CLI creates `output/` if needed and writes `<input-name>.json` and `<input-n
 |---|---|---|---|
 | `TELEGRAM_TOKEN` | For the bot | None | Telegram Bot API token |
 | `PROXY_URL` | No | None | Optional HTTP or SOCKS proxy URL |
-| `LOG_LEVEL` | No | `INFO` | Python logging level used by the bot launcher |
 | `HH_RTF2PDF_FONT_DIR` | No | System paths | Directory containing a regular and bold DejaVu Sans, Liberation Sans, or Arial font pair |
 
 The CLI does not require a `.env` file or Telegram configuration.
@@ -252,13 +250,13 @@ The PDF uses a sequential, page-breakable layout. Font selection first checks `H
 
 ### Security Notes
 
-Telegram uploads and the temporary PDF are kept in a unique temporary directory and removed after processing. The bot does not retain uploaded files after the request completes. The CLI intentionally writes JSON and PDF files to the local `output/` directory. A bounded writer enforces the 20 MiB limit on every downloaded chunk, preventing an oversized stream from consuming additional disk space. Parsing and PDF generation run outside the event loop, with at most three conversions processed concurrently.
+Telegram uploads and the temporary PDF are kept in a unique temporary directory and removed after processing. The bot does not retain uploaded files after the request completes. The CLI intentionally writes JSON and PDF files to the local `output/` directory. A bounded writer enforces the 2 MiB limit on every downloaded chunk, preventing an oversized stream from consuming additional disk space. Parsing and PDF generation run outside the event loop, with at most three conversions processed concurrently.
 
 Bot failure logs record only the exception class, not the exception message, because parser and filesystem errors can contain resume data. The standalone diagnostic redactor masks common email, phone, and credential patterns. Local CLI output may contain personal data and must remain outside version control.
 
 The tracked-file scan checks files in the current working tree that are tracked by Git. It checks for common resume dump formats, credential files, private-key markers, token patterns, non-synthetic email addresses, and tracked symlinks. The history scan checks filenames and blobs reachable from local Git refs, including deleted files. It skips binary blobs containing NUL bytes and blobs larger than 2 MiB. These checks are heuristic: they can produce false positives and cannot prove that a repository has never contained a secret. They do not replace credential rotation or a dedicated secret-scanning service. Rotate any credential that may have been exposed.
 
-CI runs dependency consistency checks, `pip-audit`, Ruff, bytecode compilation, both security scans, and pytest. Dependabot checks Python and GitHub Actions dependencies weekly.
+CI runs dependency consistency checks, `pip-audit`, Ruff, bytecode compilation, Gitleaks, project security scans, baseline regression checks, and pytest. Dependabot checks Python and GitHub Actions dependencies weekly.
 
 ### License
 

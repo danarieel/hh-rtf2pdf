@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from src.parser import parse_hh_rtf
+from src.parser import ResumeParseError, parse_hh_rtf
 
 
 def write_rtf(tmp_path: Path, body: str) -> Path:
@@ -54,13 +54,13 @@ Python, Linux, SQL\line
 
 def test_rejects_empty_file(tmp_path: Path) -> None:
     path = write_rtf(tmp_path, "   ")
-    with pytest.raises(ValueError, match="empty"):
+    with pytest.raises(ResumeParseError, match="пуст"):
         parse_hh_rtf(path)
 
 
 def test_rejects_non_rtf_file(tmp_path: Path) -> None:
     path = write_rtf(tmp_path, "This is not an RTF document")
-    with pytest.raises(ValueError, match="not a valid RTF"):
+    with pytest.raises(ResumeParseError, match="не является корректным RTF"):
         parse_hh_rtf(path)
 
 
@@ -147,7 +147,7 @@ def test_rejects_rtf_larger_than_limit_before_reading(tmp_path: Path) -> None:
     with path.open("wb") as file_handle:
         file_handle.truncate(MAX_RTF_SIZE + 1)
 
-    with pytest.raises(ValueError, match="20 MiB"):
+    with pytest.raises(ResumeParseError, match="20 МиБ"):
         parse_hh_rtf(path)
 
 
@@ -188,7 +188,7 @@ Python, Linux
 
 def test_rejects_unclosed_rtf_group(tmp_path: Path) -> None:
     path = write_rtf(tmp_path, r"{\rtf1\ansi Broken")
-    with pytest.raises(ValueError, match="unbalanced group delimiters"):
+    with pytest.raises(ResumeParseError, match="несбалансированные группы"):
         parse_hh_rtf(path)
 
 

@@ -151,15 +151,19 @@ def test_section_heading_is_not_matched_inside_a_sentence(tmp_path: Path) -> Non
 
 
 def test_rtf_without_resume_content_is_rejected(tmp_path: Path) -> None:
+    from src.parser import ResumeParseError
+
     path = write_rtf(tmp_path, "Опыт работы")
-    with pytest.raises(ValueError, match="резюме|данные"):
+    with pytest.raises(ResumeParseError, match="не найдено имя"):
         parse_hh_rtf(path)
 
 
 def test_empty_rtf_is_rejected(tmp_path: Path) -> None:
     path = tmp_path / "empty.rtf"
+    from src.parser import ResumeParseError
+
     path.write_text("", encoding="utf-8")
-    with pytest.raises(ValueError):
+    with pytest.raises(ResumeParseError, match="пуст"):
         parse_hh_rtf(path)
 
 
@@ -332,3 +336,63 @@ def test_long_pdf_story_keeps_first_and_last_synthetic_bullets(
     assert any("Unique synthetic accomplishment 0-0" in text for text in captured_text)
     assert any("Unique synthetic accomplishment 14-7" in text for text in captured_text)
     assert output.read_bytes().startswith(b"%PDF")
+
+
+def test_font_directory_override_is_first_candidate(tmp_path: Path, monkeypatch) -> None:
+    import src.pdf_generator as pdf_module
+
+    monkeypatch.setenv(pdf_module.FONT_DIR_ENV, str(tmp_path))
+    candidates = pdf_module._font_candidates()
+
+    assert candidates[0] == (
+        str(tmp_path / "DejaVuSans.ttf"),
+        str(tmp_path / "DejaVuSans-Bold.ttf"),
+    )
+    assert any(
+        regular.startswith("/System/Library/Fonts/")
+        for regular, _bold in candidates
+    )
+
+
+def test_missing_fonts_error_names_configuration_variable(monkeypatch) -> None:
+    import src.pdf_generator as pdf_module
+
+    monkeypatch.delenv(pdf_module.FONT_DIR_ENV, raising=False)
+    monkeypatch.setattr(pdf_module, "FONT_SETS", ())
+    monkeypatch.setattr(pdf_module.os.path, "isfile", lambda _path: False)
+    monkeypatch.setattr(pdf_module.pdfmetrics, "getRegisteredFontNames", lambda: [])
+
+    with pytest.raises(RuntimeError, match=pdf_module.FONT_DIR_ENV):
+        pdf_module._register_fonts()
+
+
+def test_cli_default_input_uses_sorted_file_and_creates_output(
+    monkeypatch, tmp_path: Path
+) -> None:
+    import sys
+
+    from src import cli
+
+    input_dir = tmp_path / "input"
+    input_dir.mkdir()
+    (input_dir / "z-last.rtf").write_text("synthetic", encoding="utf-8")
+    (input_dir / "a-first.rtf").write_text("synthetic", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["cli.py"])
+
+    parsed_paths: list[Path] = []
+    monkeypatch.setattr(
+        cli,
+        "parse_hh_rtf",
+        lambda path: parsed_paths.append(Path(path)) or {"name": "Synthetic"},
+    )
+
+    def write_fake_pdf(_data: dict, output_path: str | Path) -> None:
+        Path(output_path).write_bytes(b"%PDF-1.4 synthetic")
+
+    monkeypatch.setattr(cli, "generate_pdf", write_fake_pdf)
+    cli.main()
+
+    assert parsed_paths == [Path("input/a-first.rtf")]
+    assert (tmp_path / "output" / "a-first.json").is_file()
+    assert (tmp_path / "output" / "a-first.pdf").is_file()

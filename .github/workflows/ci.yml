@@ -52,6 +52,70 @@ jobs:
       - name: Run tests
         run: python -m pytest -q
 
+  baseline-regressions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install system fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y fonts-dejavu-core
+      - name: Install test dependencies
+        run: python -m pip install -r requirements-dev.txt
+      - name: Verify regressions against the default branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          base_sha="$(git merge-base HEAD origin/main)"
+          git worktree add --detach /tmp/hh-rtf2pdf-baseline "$base_sha"
+          cp tests/test_robustness.py /tmp/hh-rtf2pdf-baseline/tests/test_robustness.py
+
+          set +e
+          (
+            cd /tmp/hh-rtf2pdf-baseline
+            python -m pytest -q tests/test_robustness.py --junitxml=/tmp/baseline-regressions.xml
+          )
+          test_status=$?
+          set -e
+
+          if [ "$test_status" -eq 0 ]; then
+            echo "Expected baseline regressions were not reproduced."
+            exit 1
+          fi
+
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+
+          root = ET.parse("/tmp/baseline-regressions.xml").getroot()
+          failures = [
+              case.get("name", "")
+              for case in root.iter("testcase")
+              if case.find("failure") is not None or case.find("error") is not None
+          ]
+          print("Baseline regression failures:", ", ".join(failures))
+          expected = (
+              "test_parse_lines_helper_is_available",
+              "test_bot_upload_validation",
+              "test_cli_reports_resume_parse_error_without_traceback",
+          )
+          missing = [
+              name for name in expected
+              if not any(name in failure for failure in failures)
+          ]
+          if missing:
+              raise SystemExit(
+                  "Expected baseline failures were not observed: " + ", ".join(missing)
+              )
+          PY
+
   secret-scan:
     runs-on: ubuntu-24.04
     permissions: {}
@@ -62,6 +126,23 @@ jobs:
           git clone --no-checkout --no-tags "https://github.com/${GITHUB_REPOSITORY}.git" .
           git fetch --no-tags origin "${GITHUB_REF}"
           git checkout --detach FETCH_HEAD
+      - name: Install Gitleaks CLI
+        env:
+          GITLEAKS_VERSION: 8.30.1
+        run: |
+          curl --fail --location --silent --show-error \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
+            --output /tmp/gitleaks.tar.gz
+          curl --fail --location --silent --show-error \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_checksums.txt" \
+            --output /tmp/gitleaks-checksums.txt
+          checksum="$(awk -v asset="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" '$2 == asset || $2 == "*" asset {print $1}' /tmp/gitleaks-checksums.txt)"
+          test -n "$checksum"
+          printf '%s  %s\n' "$checksum" /tmp/gitleaks.tar.gz | sha256sum --check --status
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+          /tmp/gitleaks version
+      - name: Scan Git history with Gitleaks
+        run: /tmp/gitleaks git --log-opts="--all" --redact --no-banner --exit-code 1 .
       - name: Scan tracked files
         run: python3 scripts/security_scan.py
       - name: Scan Git history
