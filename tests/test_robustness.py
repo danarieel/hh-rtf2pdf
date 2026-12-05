@@ -46,6 +46,8 @@ def test_month_and_year_inside_bullet_do_not_start_a_job(tmp_path: Path) -> None
         "Example Company",
         "Customer Success Coordinator",
         "Improved a process in марте 2023 года.",
+        "— март 2023",
+        "— март 2023 — апрель 2023",
         "— Documented the result.",
     )
 
@@ -56,6 +58,8 @@ def test_month_and_year_inside_bullet_do_not_start_a_job(tmp_path: Path) -> None
         "Improved a process in марте 2023 года."
         in result["experience"][0]["bullets"]
     )
+    assert "март 2023" in result["experience"][0]["bullets"]
+    assert "март 2023 — апрель 2023" in result["experience"][0]["bullets"]
 
 
 def test_unprefixed_description_is_kept_as_bullet(tmp_path: Path) -> None:
@@ -548,3 +552,62 @@ def test_bot_session_is_closed_after_polling_stops(monkeypatch) -> None:
     asyncio.run(bot_module.main())
 
     assert fake_bot.session.closed
+
+
+def test_missing_courses_does_not_break_education_and_about(tmp_path: Path) -> None:
+    path = write_rtf(
+        tmp_path,
+        "Fictional Candidate",
+        "Образование",
+        "2020",
+        "Example Institute",
+        "Diploma in Systems Design",
+        "Обо мне",
+        "Synthetic about section.",
+    )
+
+    result = parse_hh_rtf(path)
+
+    assert result["courses"] == []
+    assert result["education"][0]["institution"] == "Example Institute"
+    assert result["about"] == "Synthetic about section."
+
+
+def test_missing_education_does_not_break_courses(tmp_path: Path) -> None:
+    path = write_rtf(
+        tmp_path,
+        "Fictional Candidate",
+        "Курсы",
+        "2023 UX Foundations",
+        "Example Academy",
+        "Обо мне",
+        "Synthetic about section.",
+    )
+
+    result = parse_hh_rtf(path)
+
+    assert result["education"] == []
+    assert result["courses"] == [
+        {"name": "UX Foundations", "provider": "Example Academy", "year": "2023"}
+    ]
+    assert result["about"] == "Synthetic about section."
+
+
+def test_missing_about_does_not_break_courses_and_education(tmp_path: Path) -> None:
+    path = write_rtf(
+        tmp_path,
+        "Fictional Candidate",
+        "Образование",
+        "2020",
+        "Example University",
+        "Faculty of Systems",
+        "Курсы",
+        "2023 UX Foundations",
+        "Example Academy",
+    )
+
+    result = parse_hh_rtf(path)
+
+    assert result["about"] == ""
+    assert result["education"][0]["institution"] == "Example University"
+    assert result["courses"][0]["name"] == "UX Foundations"
