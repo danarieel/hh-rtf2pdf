@@ -121,6 +121,8 @@ def _section_ranges(lines: list[str]) -> dict[str, tuple[int, int]]:
 def _is_period_line(line: str) -> bool:
     """Return true only for a complete employment-period line."""
     candidate = line.strip().lstrip("—•- ").strip()
+    if not re.search(r"[—–-]", candidate):
+        return False
     return any(
         pattern.fullmatch(candidate)
         for pattern in (MONTH_DATE_RE, NUMERIC_DATE_RE, YEAR_RANGE_RE)
