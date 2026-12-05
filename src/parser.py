@@ -251,7 +251,12 @@ def parse_hh_rtf(file_path: str | Path) -> dict[str, Any]:
     if not RTF_HEADER_RE.match(content):
         raise ValueError("The input file is not a valid RTF document")
 
-    _validate_group_structure(content)\n\n    try:\n        plain_text = rtf_to_text(content)\n    except (IndexError, KeyError, TypeError, UnicodeError) as error:\n        raise ValueError("The RTF document contains unsupported or malformed data") from error
+    _validate_group_structure(content)
+
+    try:
+        plain_text = rtf_to_text(content)
+    except (IndexError, KeyError, TypeError, UnicodeError) as error:
+        raise ValueError("The RTF document contains unsupported or malformed data") from error
     lines = _clean_lines(plain_text)
     result = _empty_result()
     if not lines:
