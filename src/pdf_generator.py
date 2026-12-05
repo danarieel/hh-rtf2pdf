@@ -1,4 +1,8 @@
+"""Generate dark-themed PDF resumes from parsed resume data."""
+
 import os
+from pathlib import Path
+from threading import Lock
 from xml.sax.saxutils import escape
 
 from reportlab.lib.colors import HexColor
@@ -7,130 +11,244 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import HRFlowable, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import (
+    HRFlowable,
+    Paragraph,
+    SimpleDocTemplate,
+    Spacer,
+    Table,
+    TableStyle,
+)
 
-FONT_SETS = [
-    ('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf', '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'),
-    ('/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf', '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf'),
-    ('C:/Windows/Fonts/arial.ttf', 'C:/Windows/Fonts/arialbd.ttf'),
-]
-for reg, bold in FONT_SETS:
-    if os.path.exists(reg) and os.path.exists(bold):
-        pdfmetrics.registerFont(TTFont('R', reg, asciiReadable=True))
-        pdfmetrics.registerFont(TTFont('B', bold, asciiReadable=True))
-        break
-else:
-    raise RuntimeError('Не найден шрифт с кириллицей.')
+def _escape_text(value: object) -> str:
+    """Escape XML markup and discard characters forbidden by XML 1.0."""
+    text = str(value)
+    safe_text = "".join(
+        character
+        for character in text
+        if (
+            ord(character) in (0x09, 0x0A, 0x0D)
+            or 0x20 <= ord(character) <= 0xD7FF
+            or 0xE000 <= ord(character) <= 0xFFFD
+            or 0x10000 <= ord(character) <= 0x10FFFF
+        )
+    )
+    return escape(safe_text)
 
-WHITE = HexColor('#E8E6E1')
-DIM = HexColor('#9AA0A6')
-ACCENT = HexColor('#E0A030')
-BG = HexColor('#0D0F12')
-LINE = HexColor('#2A2E35')
 
-def generate_pdf(data: dict, output_path: str) -> None:
-    def st(name, **kw):
-        return ParagraphStyle(name, fontName=kw.pop('f', 'R'), fontSize=kw.pop('s', 10),
-                              leading=kw.pop('ld', 14), textColor=kw.pop('c', WHITE), **kw)
+FONT_SETS = (
+    (
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    ),
+    (
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+    ),
+    ("C:/Windows/Fonts/arial.ttf", "C:/Windows/Fonts/arialbd.ttf"),
+)
 
-    h2_style = st('h', f='B', s=9, c=ACCENT, spaceAfter=4, ld=12)
-    h3_style = st('h3', f='B', s=11, ld=14, spaceBefore=6)
-    date_style = st('d', c=DIM, s=9, ld=12, alignment=2)
-    co_style = st('co', c=DIM, s=9, ld=12, spaceAfter=4)
-    body_style = st('b', s=10, ld=14)
-    bullet_style = st('bul', s=10, ld=14, leftIndent=10, bulletIndent=0, spaceBefore=2)
-    small_style = st('s', c=DIM, s=9, ld=12)
+FONT_REGULAR = "HHRTF2PDF-Regular"
+FONT_BOLD = "HHRTF2PDF-Bold"
+_FONT_REGISTRATION_LOCK = Lock()
 
-    def head(t):
-        return [Paragraph(t.upper(), h2_style), HRFlowable(width='100%', thickness=.5, color=LINE, spaceAfter=6)]
+WHITE = HexColor("#E8E6E1")
+DIM = HexColor("#9AA0A6")
+ACCENT = HexColor("#E0A030")
+BG = HexColor("#0D0F12")
+LINE = HexColor("#2A2E35")
 
-    story = []
-    
-    # Шапка
-    story.append(Paragraph(escape(data.get('name', '')), st('n', f='B', s=22, ld=26, c=WHITE)))
-    story.append(Paragraph(escape(data.get('position', '')), st('r', c=DIM, s=11, ld=14, spaceBefore=2)))
-    
-    contacts = []
-    if data.get('contact_email'): 
-        # Делаем email кликабельным
-        contacts.append(f"<a href='mailto:{data['contact_email']}' color='#9AA0A6'><u>{data['contact_email']}</u></a>")
-    if data.get('contact_telegram'): 
-        # Делаем TG кликабельным (с подчеркиванием)
-        contacts.append(f"<a href='https://t.me/{data['contact_telegram']}' color='#9AA0A6'><u>t.me/{data['contact_telegram']}</u></a>")
-    if data.get('contact_github'): 
-        # Делаем GitHub кликабельным (с подчеркиванием)
-        contacts.append(f"<a href='https://github.com/{data['contact_github']}' color='#9AA0A6'><u>github.com/{data['contact_github']}</u></a>")
-    
-    story.append(Paragraph(" | ".join(contacts), st('c', c=DIM, s=9, spaceBefore=6)))
-    story.append(Spacer(1, 5))
-    story.append(HRFlowable(width='100%', thickness=1.5, color=ACCENT, spaceAfter=0))
-    story.append(Spacer(1, 10))
 
-    # О себе
-    if data.get('about'):
-        story += head('О себе')
-        story.append(Paragraph(escape(data['about']).replace('\n', '<br/>'), body_style))
-        story.append(Spacer(1, 10))
+def _register_fonts() -> None:
+    """Register an available font pair without colliding with other libraries."""
+    with _FONT_REGISTRATION_LOCK:
+        registered = set(pdfmetrics.getRegisteredFontNames())
+        if FONT_REGULAR in registered and FONT_BOLD in registered:
+            return
 
-    # Колонки
-    left_col = []
-    right_col = []
+        for regular, bold in FONT_SETS:
+            if os.path.isfile(regular) and os.path.isfile(bold):
+                if FONT_REGULAR not in registered:
+                    pdfmetrics.registerFont(TTFont(FONT_REGULAR, regular))
+                if FONT_BOLD not in registered:
+                    pdfmetrics.registerFont(TTFont(FONT_BOLD, bold))
+                return
+        raise RuntimeError("No supported Cyrillic font pair was found")
 
-    exp = data.get('experience', [])
-    if exp:
-        left_col += head('Опыт работы')
-        for i, job in enumerate(exp):
-            if i > 0: left_col.append(Spacer(1, 8))
-            row = Table([[Paragraph(escape(job.get('role', '')), h3_style),
-                          Paragraph(escape(job.get('dates', '')), date_style)]],
-                        colWidths=[None, 35 * mm])
-            row.setStyle(TableStyle([('LEFTPADDING', (0, 0), (-1, -1), 0), ('RIGHTPADDING', (0, 0), (-1, -1), 0),
-                                     ('TOPPADDING', (0, 0), (-1, -1), 0), ('BOTTOMPADDING', (0, 0), (-1, -1), 0)]))
-            left_col.append(row)
-            left_col.append(Paragraph(escape(job.get('company', '')), co_style))
-            for bullet in job.get('bullets', []):
-                left_col.append(Paragraph(escape(bullet), bullet_style, bulletText='–'))
+def generate_pdf(data: dict, output_path: str | Path) -> None:
+    """Render parsed resume data to a PDF file."""
+    _register_fonts()
+    destination = Path(output_path)
+    destination.parent.mkdir(parents=True, exist_ok=True)
 
-    skills = data.get('skills', [])
+    def style(name: str, **kwargs: object) -> ParagraphStyle:
+        font_name = kwargs.pop("font_name", FONT_REGULAR)
+        font_size = kwargs.pop("font_size", 10)
+        leading = kwargs.pop("leading", 14)
+        text_color = kwargs.pop("text_color", WHITE)
+        return ParagraphStyle(
+            name,
+            fontName=str(font_name),
+            fontSize=float(font_size),
+            leading=float(leading),
+            textColor=text_color,
+            **kwargs,
+        )
+
+    h2_style = style(
+        "section-heading",
+        font_name=FONT_BOLD,
+        font_size=9,
+        text_color=ACCENT,
+        spaceAfter=4,
+        leading=12,
+    )
+    h3_style = style(
+        "item-heading",
+        font_name=FONT_BOLD,
+        font_size=11,
+        leading=14,
+        spaceBefore=6,
+    )
+    date_style = style("date", text_color=DIM, font_size=9, leading=12, alignment=2)
+    company_style = style(
+        "company",
+        text_color=DIM,
+        font_size=9,
+        leading=12,
+        spaceAfter=4,
+    )
+    body_style = style("body", font_size=10, leading=14)
+    bullet_style = style(
+        "bullet",
+        font_size=10,
+        leading=14,
+        leftIndent=10,
+        bulletIndent=0,
+        spaceBefore=2,
+    )
+    small_style = style("small", text_color=DIM, font_size=9, leading=12)
+
+    def section_heading(title: str) -> list:
+        return [
+            Paragraph(_escape_text(title.upper()), h2_style),
+            HRFlowable(width="100%", thickness=0.5, color=LINE, spaceAfter=6),
+        ]
+
+    story = [
+        Paragraph(
+            _escape_text(str(data.get("name", ""))),
+            style("name", font_name=FONT_BOLD, font_size=22, leading=26),
+        ),
+        Paragraph(
+            _escape_text(str(data.get("position", ""))),
+            style("position", text_color=DIM, font_size=11, leading=14, spaceBefore=2),
+        ),
+    ]
+
+    contacts = [
+        str(data.get(key, "")).strip()
+        for key in ("contact_email", "contact_telegram", "contact_github")
+        if data.get(key)
+    ]
+    if contacts:
+        story.append(
+            Paragraph(
+                _escape_text(" | ".join(contacts)),
+                style("contacts", text_color=DIM, font_size=9, spaceBefore=6),
+            )
+        )
+    story.extend([
+        Spacer(1, 5),
+        HRFlowable(width="100%", thickness=1.5, color=ACCENT, spaceAfter=0),
+        Spacer(1, 10),
+    ])
+
+    about = str(data.get("about", "")).strip()
+    if about:
+        story.extend(section_heading("О себе"))
+        story.extend([
+            Paragraph(_escape_text(about).replace("\n", "<br/>"), body_style),
+            Spacer(1, 10),
+        ])
+
+    experience = data.get("experience") or []
+    if experience:
+        story.extend(section_heading("Опыт работы"))
+        for index, job in enumerate(experience):
+            if index:
+                story.append(Spacer(1, 8))
+            row = Table(
+                [[
+                    Paragraph(_escape_text(str(job.get("role", ""))), h3_style),
+                    Paragraph(_escape_text(str(job.get("dates", ""))), date_style),
+                ]],
+                colWidths=[None, 35 * mm],
+            )
+            row.setStyle(TableStyle([
+                ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                ("TOPPADDING", (0, 0), (-1, -1), 0),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+            ]))
+            story.extend([
+                row,
+                Paragraph(_escape_text(str(job.get("company", ""))), company_style),
+            ])
+            for bullet in job.get("bullets") or []:
+                story.append(
+                    Paragraph(_escape_text(str(bullet)), bullet_style, bulletText="–")
+                )
+
+    skills = data.get("skills") or []
     if skills:
-        right_col += head('Навыки')
-        unique_skills = list(dict.fromkeys([s.strip() for s in skills if s.strip()]))
-        right_col.append(Paragraph(", ".join(unique_skills), body_style))
-        right_col.append(Spacer(1, 10))
+        story.extend(section_heading("Навыки"))
+        unique_skills = list(
+            dict.fromkeys(
+                str(skill).strip()
+                for skill in skills
+                if str(skill).strip()
+            )
+        )
+        story.extend([
+            Paragraph(_escape_text(", ".join(unique_skills)), body_style),
+            Spacer(1, 10),
+        ])
 
-    edu = data.get('education', [])
-    if edu:
-        right_col += head('Образование')
-        for e in edu:
-            right_col.append(Paragraph(escape(e.get('institution', '')), h3_style))
-            right_col.append(Paragraph(escape(e.get('degree', '')), body_style))
-            right_col.append(Paragraph(escape(e.get('dates', '')), small_style))
-            right_col.append(Spacer(1, 6))
+    education = data.get("education") or []
+    if education:
+        story.extend(section_heading("Образование"))
+        for item in education:
+            story.extend([
+                Paragraph(_escape_text(str(item.get("institution", ""))), h3_style),
+                Paragraph(_escape_text(str(item.get("degree", ""))), body_style),
+                Paragraph(_escape_text(str(item.get("dates", ""))), small_style),
+                Spacer(1, 6),
+            ])
 
-    courses = data.get('courses', [])
+    courses = data.get("courses") or []
     if courses:
-        right_col += head('Курсы')
-        for c in courses:
-            right_col.append(Paragraph(escape(c.get('name', '')), body_style))
-            right_col.append(Paragraph(escape(c.get('provider', '')), small_style))
-            right_col.append(Spacer(1, 4))
+        story.extend(section_heading("Курсы"))
+        for course in courses:
+            story.extend([
+                Paragraph(_escape_text(str(course.get("name", ""))), body_style),
+                Paragraph(_escape_text(str(course.get("provider", ""))), small_style),
+                Spacer(1, 4),
+            ])
 
-    if left_col or right_col:
-        W = A4[0] - 30 * mm
-        body_t = Table([[left_col, right_col]], colWidths=[W * 0.65 - 5*mm, W * 0.35 - 5*mm], hAlign='LEFT')
-        body_t.setStyle(TableStyle([('VALIGN', (0, 0), (-1, -1), 'TOP'),
-                                    ('LEFTPADDING', (0, 0), (-1, -1), 0),
-                                    ('RIGHTPADDING', (0, 0), (0, 0), 10),
-                                    ('RIGHTPADDING', (1, 0), (1, 0), 0),
-                                    ('TOPPADDING', (0, 0), (-1, -1), 0)]))
-        story.append(body_t)
-
-    def _dark_bg(canvas, doc_):
+    def draw_background(canvas, _document) -> None:
         canvas.saveState()
         canvas.setFillColor(BG)
         canvas.rect(0, 0, A4[0], A4[1], stroke=0, fill=1)
         canvas.restoreState()
 
-    doc = SimpleDocTemplate(output_path, pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm,
-                            topMargin=15 * mm, bottomMargin=15 * mm, title=data.get('name', 'Resume'))
-    doc.build(story, onFirstPage=_dark_bg, onLaterPages=_dark_bg)
+    document = SimpleDocTemplate(
+        str(destination),
+        pagesize=A4,
+        leftMargin=15 * mm,
+        rightMargin=15 * mm,
+        topMargin=15 * mm,
+        bottomMargin=15 * mm,
+        title=str(data.get("name") or "Resume"),
+    )
+    document.build(story, onFirstPage=draw_background, onLaterPages=draw_background)

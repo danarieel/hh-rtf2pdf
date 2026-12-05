@@ -1,147 +1,292 @@
+"""Parse hh.ru RTF resumes into a stable, JSON-serializable structure."""
+
+from __future__ import annotations
+
 import re
+from pathlib import Path
+from typing import Any
+
 from striprtf.striprtf import rtf_to_text
 
-def parse_hh_rtf(file_path: str) -> dict:
-    with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
-        rtf_content = f.read()
+SECTION_NAMES = {
+    "experience": ("опыт работы",),
+    "education": ("образование",),
+    "courses": ("повышение квалификации", "курсы"),
+    "skills": ("навыки",),
+    "about": ("обо мне", "дополнительная информация"),
+}
+MONTH_PATTERN = (
+    r"(?:январ[ьяе]|феврал[ьяе]|март[ае]?|апрел[ьяе]|ма[йяе]|июн[ьяе]|"
+    r"июл[ьяе]|август[ае]?|сентябр[ьяе]|октябр[ьяе]|ноябр[ьяе]|декабр[ьяе])"
+)
+MAX_RTF_SIZE = 20 * 1024 * 1024
+RTF_HEADER_RE = re.compile(r"^\s*\{\\rtf\d+\b")
+DATE_RE = re.compile(
+    rf"(?:{MONTH_PATTERN}.*?\b\d{{4}}\b"
+    r"|\b(?:0?[1-9]|1[0-2])[./]\d{4}\b"
+    r"|\b(?:19|20)\d{2}\s*[—–-]\s*"
+    r"(?:(?:19|20)\d{2}|настоящее время|н\.?\s*в\.?))",
+    re.IGNORECASE,
+)
+EMAIL_RE = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w.-]+\.[A-Za-zА-Яа-я]{2,}")
+GITHUB_RE = re.compile(r"(?:https?://)?(?:www\.)?github\.com/([\w-]+)", re.IGNORECASE)
+TELEGRAM_RE = re.compile(
+    r"(?:https?://)?(?:www\.)?t\.me/([A-Za-z0-9_]{5,32})|"
+    r"(?:telegram|телеграм)\s*:\s*@?([A-Za-z0-9_]{5,32})",
+    re.IGNORECASE,
+)
 
-    text = rtf_to_text(rtf_content)
-    lines = [line.replace('|', '').strip() for line in text.split('\n') if line.replace('|', '').strip()]
-    
-    data = {
-        "name": "", "position": "", "contact_email": "", "contact_telegram": "",
-        "contact_github": "", "about": "", "skills": [], "experience": [],
-        "education": [], "courses": []
+
+def _empty_result() -> dict[str, Any]:
+    """Return the public parser schema for an empty resume."""
+    return {
+        "name": "",
+        "position": "",
+        "contact_email": "",
+        "contact_telegram": "",
+        "contact_github": "",
+        "about": "",
+        "skills": [],
+        "experience": [],
+        "education": [],
+        "courses": [],
     }
 
-    def find_idx(keyword, start=0):
-        for i in range(start, len(lines)):
-            if lines[i].startswith(keyword) or keyword in lines[i]:
-                return i
-        return -1
 
-    idx_exp = find_idx("Опыт работы")
-    idx_edu = find_idx("Образование")
-    idx_courses = find_idx("Повышение квалификации")
-    idx_skills = find_idx("Навыки")
-    idx_about = find_idx("Обо мне")
+def _clean_lines(text: str) -> list[str]:
+    """Normalize extracted lines while preserving meaningful skill separators."""
+    return [
+        cleaned
+        for line in text.replace("\r", "\n").split("\n")
+        if (cleaned := line.replace("|", " ").strip())
+    ]
 
-    # 1. Базовая информация
-    if lines:
-        data["name"] = lines[0]
 
-    for i, line in enumerate(lines):
-        if "@" in line and "." in line and not data["contact_email"]:
-            data["contact_email"] = line
-        if "github.com" in line.lower():
-            data["contact_github"] = line.split("github.com/")[-1].split()[0]
-        if "telegram:" in line.lower() or "t.me" in line.lower():
-            data["contact_telegram"] = line.split(":")[-1].strip().replace("@", "")
-        if "Желаемая должность" in line and i + 1 < len(lines):
-            data["position"] = lines[i+1]
-
-    # 2. Обо мне (сохраняем переносы строк)
-    if idx_about != -1:
-        about_lines = lines[idx_about:]
-        about_text = "\n".join(about_lines)
-        about_text = re.sub(r'Обо мне\s*', '', about_text).strip()
-        data["about"] = about_text
-
-    # 3. Опыт работы
-    if idx_exp != -1:
-        end_exp = idx_edu if idx_edu != -1 else len(lines)
-        exp_lines = lines[idx_exp+1:end_exp]
-        
-        current_job = None
-        skip_next = False
-        for i, line in enumerate(exp_lines):
-            if skip_next:
-                skip_next = False
+def _section_positions(lines: list[str]) -> dict[str, int]:
+    """Find section headings, including hh.ru headings with summary suffixes."""
+    positions: dict[str, int] = {}
+    for index, line in enumerate(lines):
+        normalized = line.strip().casefold()
+        for section, aliases in SECTION_NAMES.items():
+            if section in positions:
                 continue
+            for alias in aliases:
+                heading_pattern = (
+                    rf"{re.escape(alias)}(?:\s*(?:[:：—–-].*|\d.*))?"
+                )
+                if re.fullmatch(heading_pattern, normalized):
+                    positions[section] = index
+                    break
+    return positions
 
-            if re.search(r'(Январь|Февраль|Март|Апрель|Май|Июнь|Июль|Август|Сентябрь|Октябрь|Ноябрь|Декабрь).*\d{4}', line, re.I):
-                if current_job:
-                    data["experience"].append(current_job)
-                current_job = {"company": "", "role": "", "dates": line, "bullets": []}
-                continue
 
-            if not current_job:
-                continue
+def _section_end(
+    positions: dict[str, int], section: str, fallback: int
+) -> int:
+    """Return the nearest following recognized section boundary."""
+    start = positions[section]
+    following = [position for position in positions.values() if position > start]
+    return min(following, default=fallback)
 
-            if re.search(r'^\d+\s*(год|лет|месяц)', line, re.I):
-                continue
 
-            if line == "Стек:":
-                if i + 1 < len(exp_lines):
-                    current_job["bullets"].append(f"Стек: {exp_lines[i+1]}")
-                    skip_next = True
-                continue
-            elif line.startswith("Стек:"):
-                current_job["bullets"].append(line)
-                continue
+def _parse_experience(lines: list[str]) -> list[dict[str, Any]]:
+    """Parse experience records with dates before or after employer details."""
+    jobs: list[dict[str, Any]] = []
+    current: dict[str, Any] | None = None
+    pre_date_lines: list[str] = []
 
-            if line.startswith("—"):
-                current_job["bullets"].append(line.lstrip("— ").strip())
-                continue
+    for line in lines:
+        if DATE_RE.search(line):
+            if current:
+                jobs.append(current)
+            current = {"company": "", "role": "", "dates": line, "bullets": []}
+            if pre_date_lines:
+                current["company"] = pre_date_lines.pop(0)
+                if pre_date_lines:
+                    current["role"] = pre_date_lines.pop(0)
+                current["bullets"].extend(pre_date_lines)
+                pre_date_lines = []
+            continue
 
-            if any(x in line for x in ["Ростов-на-Дону", "Санкт-Петербург", "Информационные технологии", "Разработка программного", "Системная интеграция"]):
-                continue
+        if current is None:
+            if not re.match(r"^\d+\s*(?:год|лет|месяц)", line, re.I):
+                pre_date_lines.append(line)
+            continue
 
-            if not current_job["company"]:
-                current_job["company"] = line
-            elif not current_job["role"] and any(word in line for word in ["Engineer", "Support", "Аналитик", "SOC", "Специалист", "(L1)"]):
-                current_job["role"] = line
+        if re.match(r"^\d+\s*(?:год|лет|месяц)", line, re.I):
+            continue
+        if line.casefold().startswith("стек:"):
+            current["bullets"].append(line)
+        elif line.startswith(("—", "•", "-")):
+            current["bullets"].append(line.lstrip("—•- ").strip())
+        elif not current["company"]:
+            current["company"] = line
+        elif not current["role"]:
+            current["role"] = line
+        else:
+            current["bullets"].append(line)
 
-        if current_job:
-            data["experience"].append(current_job)
+    if current:
+        jobs.append(current)
+    return jobs
 
-    # 4. Образование (исправлена склейка)
-    if idx_edu != -1:
-        end_edu = idx_courses if idx_courses != -1 else len(lines)
-        edu_block = lines[idx_edu+1:end_edu]
-        
-        edu_data = {"institution": "", "degree": "", "dates": ""}
-        for line in edu_block:
-            if re.match(r'^\d{4}$', line):
-                edu_data["dates"] = line
-            elif "университет" in line.lower():
-                edu_data["institution"] = line.replace("Неоконченное высшее", "").strip()
-            elif "Факультет" in line or "Прикладная" in line:
-                edu_data["degree"] = line
-        
-        if edu_data["institution"]:
-            data["education"].append(edu_data)
+def _parse_education(lines: list[str]) -> list[dict[str, str]]:
+    """Parse multiple education entries separated by years or institutions."""
+    education_entries: list[dict[str, str]] = []
+    current = {"institution": "", "degree": "", "dates": ""}
 
-    # 5. Курсы
-    if idx_courses != -1:
-        end_courses = idx_skills if idx_skills != -1 else len(lines)
-        course_lines = lines[idx_courses+1:end_courses]
-        i = 0
-        while i < len(course_lines):
-            line = course_lines[i]
-            year_match = re.match(r'(\d{4})', line)
-            if year_match and i + 1 < len(course_lines):
-                year = year_match.group(1)
-                name = line.replace(year, '').strip()
-                provider = course_lines[i+1] if i+1 < len(course_lines) else ""
-                data["courses"].append({"name": name, "provider": provider, "year": year})
-                i += 2
+    def flush_current() -> None:
+        if any(current.values()):
+            education_entries.append(current.copy())
+            current.update({"institution": "", "degree": "", "dates": ""})
+
+    for line in lines:
+        if re.fullmatch(r"\d{4}", line):
+            flush_current()
+            current["dates"] = line
+        elif any(
+            word in line.casefold()
+            for word in (
+                "университет",
+                "институт",
+                "колледж",
+                "техникум",
+                "university",
+                "institute",
+                "college",
+            )
+        ):
+            if current["institution"]:
+                flush_current()
+            current["institution"] = line.replace("Неоконченное высшее", "").strip()
+        elif any(
+            word in line.casefold()
+            for word in (
+                "факультет",
+                "прикладная",
+                "бакалавр",
+                "магистр",
+                "faculty",
+                "engineering",
+                "bachelor",
+                "master",
+            )
+        ):
+            if current["degree"]:
+                current["degree"] = f"{current['degree']}; {line}"
             else:
-                i += 1
+                current["degree"] = line
 
-    # 6. Навыки (ищем строку с двойными пробелами)
-    if idx_skills != -1:
-        for line in lines[idx_skills+1:]:
-            if "Дополнительная информация" in line or "Обо мне" in line:
-                break
-            # Пропускаем языки
-            if "Английский" in line or "Русский" in line or "Знание языков" in line:
+    flush_current()
+    return education_entries
+
+
+def _parse_courses(lines: list[str]) -> list[dict[str, str]]:
+    """Parse courses where the year and course name may share a line or not."""
+    courses: list[dict[str, str]] = []
+    index = 0
+    while index < len(lines):
+        match = re.match(r"^(\d{4})\s*(.*)$", lines[index])
+        if not match:
+            index += 1
+            continue
+
+        year = match.group(1)
+        name = match.group(2).strip()
+        if name:
+            provider = lines[index + 1] if index + 1 < len(lines) else ""
+            index += 2
+        elif index + 1 < len(lines):
+            name = lines[index + 1]
+            provider = lines[index + 2] if index + 2 < len(lines) else ""
+            index += 3
+        else:
+            provider = ""
+            index += 1
+
+        courses.append({"name": name, "provider": provider, "year": year})
+    return courses
+
+
+def parse_hh_rtf(file_path: str | Path) -> dict[str, Any]:
+    """Parse an RTF resume from disk.
+
+    Raises:
+        FileNotFoundError: If the input file does not exist.
+        ValueError: If the input is empty or is not an RTF document.
+    """
+    path = Path(file_path)
+    if path.stat().st_size > MAX_RTF_SIZE:
+        raise ValueError("The RTF document exceeds the 20 MiB size limit")
+
+    content = path.read_text(encoding="utf-8", errors="replace")
+    if not content.strip():
+        raise ValueError("The RTF document is empty")
+    if not RTF_HEADER_RE.match(content):
+        raise ValueError("The input file is not a valid RTF document")
+
+    plain_text = rtf_to_text(content)
+    lines = _clean_lines(plain_text)
+    result = _empty_result()
+    if not lines:
+        return result
+
+    result["name"] = lines[0]
+    joined = "\n".join(lines)
+
+    email_match = EMAIL_RE.search(joined)
+    github_match = GITHUB_RE.search(joined)
+    telegram_match = TELEGRAM_RE.search(joined)
+    result["contact_email"] = email_match.group(0) if email_match else ""
+    result["contact_github"] = github_match.group(1) if github_match else ""
+    if telegram_match:
+        result["contact_telegram"] = next(
+            group for group in telegram_match.groups() if group
+        )
+
+    for index, line in enumerate(lines):
+        normalized = line.casefold()
+        if normalized.startswith(("желаемая должность", "желаемая позиция")):
+            inline_position = re.sub(
+                r"^(?:желаемая должность|желаемая позиция)\s*[:：—–-]?\s*",
+                "",
+                line,
+                flags=re.IGNORECASE,
+            ).strip()
+            if inline_position:
+                result["position"] = inline_position
+            elif index + 1 < len(lines):
+                result["position"] = lines[index + 1]
+            break
+
+    positions = _section_positions(lines)
+    if "about" in positions:
+        start = positions["about"]
+        end = _section_end(positions, "about", len(lines))
+        result["about"] = "\n".join(lines[start + 1 : end]).strip()
+
+    if "experience" in positions:
+        start = positions["experience"] + 1
+        end = _section_end(positions, "experience", len(lines))
+        result["experience"] = _parse_experience(lines[start:end])
+
+    if "education" in positions:
+        start = positions["education"] + 1
+        end = _section_end(positions, "education", len(lines))
+        result["education"] = _parse_education(lines[start:end])
+
+    if "courses" in positions:
+        start = positions["courses"] + 1
+        end = _section_end(positions, "courses", len(lines))
+        result["courses"] = _parse_courses(lines[start:end])
+
+    if "skills" in positions:
+        start = positions["skills"] + 1
+        end = _section_end(positions, "skills", len(lines))
+        for line in lines[start:end]:
+            if line.casefold().startswith(("знание языков", "английский", "русский")):
                 continue
-            
-            # Навыки в RTF разделены двумя пробелами и часто начинаются с "Навыки"
-            if "  " in line:
-                clean_l = line.replace("Навыки", "").strip()
-                parts = [p.strip() for p in re.split(r'\s{2,}', clean_l) if p.strip()]
-                data["skills"].extend(parts)
+            parts = re.split(r"\s{2,}|[,;]", line)
+            result["skills"].extend(part.strip() for part in parts if part.strip())
 
-    return data
+    return result

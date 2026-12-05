@@ -1,6 +1,49 @@
-.venv/
+# Python
 __pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.pytest_cache/
+.coverage
+htmlcov/
+*.egg-info/
+build/
+dist/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Secrets and local configuration
 .env
+.env.*
+!.env.example
+.netrc
+.npmrc
+.pypirc
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+credentials.json
+secrets.yml
+secrets.yaml
+
+# User data and generated artifacts
 input/
 output/
-*.pyc.vscode/
+*.rtf
+*.pdf
+*.dump
+*.sql
+*.sqlite
+*.sqlite3
+
+# Logs and editor files
+*.log
+.vscode/
+.idea/
+.DS_Store
