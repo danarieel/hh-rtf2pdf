@@ -487,14 +487,17 @@ def test_status_delete_telegram_bad_request_does_not_escape(monkeypatch) -> None
     import asyncio
     from types import SimpleNamespace
 
-    import src.bot as bot_module
+    from aiogram.exceptions import TelegramBadRequest
+    from aiogram.methods import GetMe
 
-    class FakeTelegramBadRequest(Exception):
-        pass
+    import src.bot as bot_module
 
     class FakeStatusMessage:
         async def delete(self) -> None:
-            raise FakeTelegramBadRequest("message already deleted")
+            raise TelegramBadRequest(
+                method=GetMe(),
+                message="message already deleted",
+            )
 
     class FakeMessage:
         document = SimpleNamespace(file_name="resume.rtf", file_size=4)
@@ -510,7 +513,6 @@ def test_status_delete_telegram_bad_request_does_not_escape(monkeypatch) -> None
         async def download(self, _document, destination) -> None:
             destination.write(b"synthetic")
 
-    monkeypatch.setattr(bot_module, "TelegramBadRequest", FakeTelegramBadRequest)
     monkeypatch.setattr(bot_module, "bot", FakeBot())
     monkeypatch.setattr(bot_module, "parse_hh_rtf", lambda _path: {"name": "Synthetic"})
 
