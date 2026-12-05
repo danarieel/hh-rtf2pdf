@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from src.parser import ResumeParseError, parse_hh_rtf
+from src.parser import parse_hh_rtf
 
 
 def write_rtf(tmp_path: Path, *lines: str) -> Path:
@@ -403,6 +403,8 @@ def test_cli_default_input_uses_sorted_file_and_creates_output(
 def test_bot_reports_parser_error_without_exposing_temporary_path(monkeypatch) -> None:
     import asyncio
     from types import SimpleNamespace
+
+    from src.parser import ResumeParseError
 
     import src.bot as bot_module
 
