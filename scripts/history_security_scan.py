@@ -77,7 +77,7 @@ def scan_history(root: Path) -> list[str]:
             check=True,
             capture_output=True,
         ).stdout
-        if b"\\0" in content_bytes:
+        if b"\0" in content_bytes:
             continue
         content = content_bytes.decode("utf-8", errors="ignore")
         if any(
